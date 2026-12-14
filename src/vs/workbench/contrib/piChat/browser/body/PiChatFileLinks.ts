@@ -7,7 +7,6 @@ import { addDisposableListener, getWindow } from '../../../../../base/browser/do
 import { getDefaultHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegateFactory.js';
 import { MarkdownString, resolveWithBaseUri } from '../../../../../base/common/htmlContent.js';
 import { basename } from '../../../../../base/common/resources.js';
-import { localize } from '../../../../../nls.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IMarkdownRenderer } from '../../../../../platform/markdown/browser/markdownRenderer.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -16,9 +15,10 @@ import { IHoverService } from '../../../../../platform/hover/browser/hover.js';
 import { piChatFileReferences } from '../../common/pi-chat-types.js';
 import { PiChatFileLinkService } from '../PiChatFileLinkService.js';
 import { renderPiChatImagePreview } from './PiChatImagePreview.js';
+import { layoutPiChatMarkdownTables } from './PiChatMarkdownTable.js';
 
 /** Use the shared renderer's repo base URI without losing bare filenames needed for unique-match lookup. */
-export function renderPiChatFileMarkdown(markdown: IMarkdownRenderer, content: string, repoPath: string) {
+export function renderPiChatFileMarkdown(markdown: IMarkdownRenderer, content: string, repoPath: string, openTable?: (table: HTMLTableElement) => void) {
 	const value = new MarkdownString(content);
 	value.baseUri = URI.file(repoPath.replace(/\/$/, '') + '/');
 	const targets = new Map<string, string[]>();
@@ -37,19 +37,10 @@ export function renderPiChatFileMarkdown(markdown: IMarkdownRenderer, content: s
 		const target = targets.get(anchor.getAttribute('data-href')!)?.shift();
 		if (target !== undefined) { anchor.setAttribute('data-href', target); }
 	}
-	// Let an oversized table scroll locally instead of squeezing columns or widening the transcript.
-	// The Markdown renderer owns these table nodes as well.
-	// eslint-disable-next-line no-restricted-syntax
-	for (const table of rendered.element.querySelectorAll('table')) {
-		const viewport = table.ownerDocument.createElement('div');
-		viewport.className = 'pi-chat-markdown-table';
-		viewport.tabIndex = 0;
-		viewport.setAttribute('role', 'region');
-		viewport.setAttribute('aria-label', localize('piChat.markdownTable', "Table"));
-		table.before(viewport);
-		viewport.append(table);
-	}
-	return rendered;
+	const disposables = new DisposableStore();
+	disposables.add(rendered);
+	layoutPiChatMarkdownTables(rendered.element, disposables, openTable);
+	return { element: rendered.element, dispose: () => disposables.dispose() };
 }
 
 export function renderPiChatUserText(element: HTMLElement, text: string): void {

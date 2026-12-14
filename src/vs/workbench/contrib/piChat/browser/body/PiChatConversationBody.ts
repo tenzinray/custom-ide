@@ -34,7 +34,7 @@ export class PiChatConversationBody extends Disposable {
 		private readonly onListen: (text: string, button: HTMLButtonElement, response: HTMLElement) => void,
 		private readonly markdown: IMarkdownRendererService, private readonly copy: PiChatMessageCopy,
 		private readonly onCancel: (id: string) => void, private readonly onSendNow: (id: string) => void,
-		private readonly repoPath: string, private readonly decorate: (element: HTMLElement, disposables: DisposableStore) => Promise<void>, workingStatus: HTMLElement) {
+		private readonly repoPath: string, private readonly decorate: (element: HTMLElement, disposables: DisposableStore) => Promise<void>, workingStatus: HTMLElement, private readonly openTable?: (table: HTMLTableElement) => void) {
 		super();
 		clearNode(container);
 		this.element = append(container, $('.pi-chat-messages'));
@@ -85,7 +85,7 @@ export class PiChatConversationBody extends Disposable {
 		for (const message of visible) {
 			let row = this.rows.get(message.id);
 			if (!row) {
-				row = renderPiChatMessageRow(message, this.markdown, this.copy, this.repoPath, this.onListen, this.decorate);
+				row = renderPiChatMessageRow(message, this.markdown, this.copy, this.repoPath, this.onListen, this.decorate, this.openTable);
 				this.rows.set(message.id, row);
 			} else if (row.message !== message) {
 				if (equals(row.message, message)) { row.message = message; }

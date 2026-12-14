@@ -22,7 +22,7 @@ export interface RenderedPiChatMessage {
 
 /** Owns a single row’s controls and the portion that changes when that message streams. */
 export function renderPiChatMessageRow(message: PiChatMessage, markdown: IMarkdownRendererService, copy: PiChatMessageCopy, repoPath: string,
-	onListen: (text: string, button: HTMLButtonElement, response: HTMLElement) => void, decorate: (element: HTMLElement, disposables: DisposableStore) => Promise<void>): RenderedPiChatMessage {
+	onListen: (text: string, button: HTMLButtonElement, response: HTMLElement) => void, decorate: (element: HTMLElement, disposables: DisposableStore) => Promise<void>, openTable?: (table: HTMLTableElement) => void): RenderedPiChatMessage {
 	const disposables = new DisposableStore();
 	const element = $(message.role === 'user' ? '.pi-chat-message-row.pi-chat-user' : '.pi-chat-assistant-message');
 	let render: (next: PiChatMessage) => void;
@@ -55,7 +55,7 @@ export function renderPiChatMessageRow(message: PiChatMessage, markdown: IMarkdo
 			const store = new DisposableStore();
 			pending.value = store;
 			const replacement = $('.pi-chat-assistant-text');
-			replacement.appendChild(store.add(renderPiChatFileMarkdown(markdown, content, repoPath)).element);
+			replacement.appendChild(store.add(renderPiChatFileMarkdown(markdown, content, repoPath, openTable)).element);
 			const commit = () => {
 				if (pending.value !== store) { return; }
 				if (text) { text.replaceWith(replacement); } else { response.prepend(replacement); }

@@ -30,6 +30,8 @@ import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { PiChatFileLinkService } from './PiChatFileLinkService.js';
 import { decoratePiChatFileLinks } from './body/PiChatFileLinks.js';
+import { openPiChatTableEditor } from './body/PiChatMarkdownTable.js';
+import { IWebviewWorkbenchService } from '../../webviewPanel/browser/webviewWorkbenchService.js';
 import { decoratePiChatPermissionLinks } from './body/PiChatPermissionLinks.js';
 import { PiChatInputCacheService } from './PiChatInputCacheService.js';
 import { IPiChatOpenAILimitsService } from './PiChatOpenAILimitsService.js';
@@ -87,7 +89,7 @@ export class PiChatConversationPane extends Disposable {
 	private showOpenAILimits = true;
 	private sessionOpenOptions: PiChatSessionOpenOptions = {};
 
-	constructor(parent: HTMLElement, @IInstantiationService private readonly instantiationService: IInstantiationService, @IMarkdownRendererService private readonly markdown: IMarkdownRendererService, @IClipboardService clipboardService: IClipboardService, @IPiChatOpenAILimitsService private readonly openAILimits: IPiChatOpenAILimitsService, @IChatSpeechToTextService private readonly speech: IChatSpeechToTextService, @IConfigurationService private readonly configuration: IConfigurationService, @ILogService private readonly logService: ILogService, @IPiChatOpenAIAccountService private readonly accounts: IPiChatOpenAIAccountService, @IPathService private readonly paths: IPathService, @IHoverService private readonly hover: IHoverService, @INotificationService notifications: INotificationService, @IContextViewService private readonly contextViews: IContextViewService) {
+	constructor(parent: HTMLElement, @IInstantiationService private readonly instantiationService: IInstantiationService, @IMarkdownRendererService private readonly markdown: IMarkdownRendererService, @IClipboardService clipboardService: IClipboardService, @IPiChatOpenAILimitsService private readonly openAILimits: IPiChatOpenAILimitsService, @IChatSpeechToTextService private readonly speech: IChatSpeechToTextService, @IConfigurationService private readonly configuration: IConfigurationService, @ILogService private readonly logService: ILogService, @IPiChatOpenAIAccountService private readonly accounts: IPiChatOpenAIAccountService, @IPathService private readonly paths: IPathService, @IHoverService private readonly hover: IHoverService, @INotificationService notifications: INotificationService, @IContextViewService private readonly contextViews: IContextViewService, @IWebviewWorkbenchService private readonly webviews: IWebviewWorkbenchService) {
 		super();
 		this.loader = instantiationService.createInstance(PiChatSessionLoadService);
 		this.fileLinks = instantiationService.createInstance(PiChatFileLinkService);
@@ -324,7 +326,7 @@ export class PiChatConversationPane extends Disposable {
 					this.speakPlayback.connect(element, disposables);
 					decoratePiChatPermissionLinks(element, text => this.footerControls.value?.restore(text), disposables);
 					return decoratePiChatFileLinks(element, repoPath, this.fileLinks, this.hover, disposables);
-				}, this.workingStatus.element);
+				}, this.workingStatus.element, table => openPiChatTableEditor(this.webviews, table));
 				this.bodyScroll.observeContent(this.transcript.value.element);
 			}
 			this.transcript.value.update(this.history.messages, this.messageCount, this.queued);

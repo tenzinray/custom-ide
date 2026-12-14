@@ -153,11 +153,14 @@ suite('PiChatFileLinks', () => {
 		assert.deepStrictEqual({ slots: rendered.element.querySelectorAll('.pi-chat-image-preview-slot').length, paths: rendered.element.querySelectorAll('a.pi-chat-file-link:not(.pi-chat-image-preview)').length }, { slots: 1, paths: 2 });
 	});
 
-	test('wraps each Markdown table in its own keyboard-accessible scroll region', () => {
-		const rendered = store.add(renderPiChatFileMarkdown({ render: renderMarkdown }, '| ID | Notes |\n|---|---|\n| One | Details |\n\nOutside the table.', '/repo-a'));
-		const viewport = rendered.element.querySelector<HTMLElement>('.pi-chat-markdown-table');
-		assert.deepStrictEqual({ role: viewport?.getAttribute('role'), tabIndex: viewport?.tabIndex, heading: viewport?.querySelector('th')?.textContent, next: viewport?.nextElementSibling?.textContent }, {
-			role: 'region', tabIndex: 0, heading: 'ID', next: 'Outside the table.',
+	test('keeps each table in a keyboard-accessible preview and opens the selected table', () => {
+		const selected: HTMLTableElement[] = [];
+		const rendered = store.add(renderPiChatFileMarkdown({ render: renderMarkdown }, '| ID | Notes |\n|---|---|\n| One | Details |\n\nOutside the table.\n\n| Other |\n|---|\n| Two |', '/repo-a', table => selected.push(table)));
+		const viewport = rendered.element.querySelector<HTMLElement>('.pi-chat-table-viewport')!;
+		const buttons = rendered.element.querySelectorAll<HTMLButtonElement>('.pi-chat-open-table');
+		buttons[1].click();
+		assert.deepStrictEqual({ role: viewport.getAttribute('role'), tabIndex: viewport.tabIndex, heading: viewport.querySelector('th')?.textContent, next: viewport.parentElement?.nextElementSibling?.textContent, selected: selected.map(table => table.rows[0].cells[0].textContent) }, {
+			role: 'region', tabIndex: 0, heading: 'ID', next: 'Outside the table.', selected: ['Other'],
 		});
 	});
 
