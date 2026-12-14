@@ -6,11 +6,13 @@
 import { addDisposableListener, getWindow } from '../../../../../base/browser/dom.js';
 import { getDefaultHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegateFactory.js';
 import { MarkdownString, resolveWithBaseUri } from '../../../../../base/common/htmlContent.js';
+import { basename } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IMarkdownRenderer } from '../../../../../platform/markdown/browser/markdownRenderer.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ITextResourceEditorInput } from '../../../../../platform/editor/common/editor.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hover.js';
+import { piChatFileReferences } from '../../common/pi-chat-types.js';
 import { PiChatFileLinkService } from '../PiChatFileLinkService.js';
 import { renderPiChatImagePreview } from './PiChatImagePreview.js';
 
@@ -37,8 +39,22 @@ export function renderPiChatFileMarkdown(markdown: IMarkdownRenderer, content: s
 	return rendered;
 }
 
+export function renderPiChatUserText(element: HTMLElement, text: string): void {
+	let offset = 0;
+	for (const match of piChatFileReferences(text)) {
+		const resource = URI.parse(match[2]);
+		const link = element.ownerDocument.createElement('a');
+		link.dataset.piAttachment = resource.toString();
+		link.textContent = basename(resource);
+		element.append(text.slice(offset, match.index), link);
+		offset = match.index! + match[0].length;
+	}
+	element.append(text.slice(offset));
+}
+
 /** Decorates rendered prose/inline code and tool targets, preserving Markdown and fenced code. */
-export function decoratePiChatFileLinks(root: HTMLElement, repoPath: string, links: PiChatFileLinkService, hover: IHoverService, disposables: DisposableStore): void {
+export function decoratePiChatFileLinks(root: HTMLElement, repoPath: string, links: PiChatFileLinkService, hover: IHoverService, disposables: DisposableStore): Promise<void> {
+	const resolutions: Promise<void>[] = [];
 	let disposed = false;
 	disposables.add(toDisposable(() => { disposed = true; }));
 	const document = root.ownerDocument;
@@ -51,14 +67,14 @@ export function decoratePiChatFileLinks(root: HTMLElement, repoPath: string, lin
 			event.stopPropagation(); // Do not toggle tool disclosures or invoke Markdown's link handler as well.
 			void links.open(input);
 		}));
-		if (!anchor.classList.contains('pi-chat-image-preview')) {
-			// Prose links may still be in a detached fragment until this resolution callback returns.
-			queueMicrotask(() => {
-				if (disposed || !root.contains(anchor)) { return; }
-				if (anchor.closest('.pi-chat-assistant-text')) { renderPiChatImagePreview(anchor, input, connect, disposables); }
-			});
-		}
 	};
+	const preview = (anchor: HTMLAnchorElement, input: ITextResourceEditorInput) => {
+		if (anchor.closest('.pi-chat-assistant-text')) { renderPiChatImagePreview(anchor, input, connect, disposables); }
+	};
+	// eslint-disable-next-line no-restricted-syntax
+	for (const anchor of root.querySelectorAll<HTMLAnchorElement>('a[data-pi-attachment]')) {
+		connect(anchor, { resource: URI.parse(anchor.dataset.piAttachment!), options: { pinned: true } });
+	}
 	// Markdown links already carry the exact target. Missing/ambiguous file links become plain text.
 	// eslint-disable-next-line no-restricted-syntax
 	for (const anchor of root.querySelectorAll<HTMLAnchorElement>('.pi-chat-assistant-text a[data-href]')) {
@@ -66,11 +82,11 @@ export function decoratePiChatFileLinks(root: HTMLElement, repoPath: string, lin
 		if (!links.isFileReference(reference)) { continue; }
 		anchor.removeAttribute('data-href');
 		anchor.removeAttribute('href');
-		void links.resolve(reference, repoPath).then(input => {
+		resolutions.push(links.resolve(reference, repoPath).then(input => {
 			if (disposed) { return; }
-			if (input) { connect(anchor, input); }
+			if (input) { connect(anchor, input); preview(anchor, input); }
 			else { anchor.replaceWith(...anchor.childNodes); }
-		});
+		}));
 	}
 	const walker = document.createTreeWalker(root, getWindow(root).NodeFilter.SHOW_TEXT);
 	const nodes: Text[] = [];
@@ -93,10 +109,11 @@ export function decoratePiChatFileLinks(root: HTMLElement, repoPath: string, lin
 			return { ...candidate, input, label };
 		});
 		if (!pending.length) { continue; }
-		void Promise.all(pending).then(matches => {
+		resolutions.push(Promise.all(pending).then(matches => {
 			if (disposed || !node.parentNode) { return; }
 			const fragment = document.createDocumentFragment();
 			let offset = 0;
+			const previews: [HTMLAnchorElement, ITextResourceEditorInput][] = [];
 			for (const match of matches) {
 				if (!match.input && match.label === match.text) { continue; }
 				fragment.append(text.slice(offset, match.index));
@@ -104,6 +121,7 @@ export function decoratePiChatFileLinks(root: HTMLElement, repoPath: string, lin
 					const anchor = document.createElement('a');
 					anchor.textContent = match.label;
 					connect(anchor, match.input);
+					previews.push([anchor, match.input]);
 					fragment.append(anchor);
 				} else {
 					fragment.append(match.label);
@@ -111,6 +129,8 @@ export function decoratePiChatFileLinks(root: HTMLElement, repoPath: string, lin
 				offset = match.index + match.text.length;
 			}
 			if (offset) { fragment.append(text.slice(offset)); node.replaceWith(fragment); }
-		});
+			for (const [anchor, input] of previews) { preview(anchor, input); }
+		}));
 	}
+	return Promise.all(resolutions).then(() => undefined);
 }

@@ -11,7 +11,7 @@ type Content = string | ContentBlock[];
 type Entry = { id: string; parentId?: string | null; type: string; summary?: string; display?: boolean; content?: Content; message?: {
 	role?: string; content?: Content;
 	provider?: string; model?: string; stopReason?: string; errorMessage?: string; usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; totalTokens?: number };
-	command?: string; output?: string; exitCode?: number; toolCallId?: string; toolName?: string; isError?: boolean; display?: boolean;
+	command?: string; output?: string; exitCode?: number; toolCallId?: string; toolName?: string; isError?: boolean; display?: boolean; details?: { patch?: unknown; diff?: unknown };
 }; provider?: string; modelId?: string; };
 
 function textContent(content: Content | undefined): string {
@@ -20,7 +20,8 @@ function textContent(content: Content | undefined): string {
 
 function toolInput(name: string, args: Record<string, unknown>): string {
 	const value = name === 'bash' ? args.command : name === 'grep' || name === 'find' ? args.pattern : name === 'web_search' ? args.query ?? args.queries : args.path ?? args.filePath ?? args.url ?? args.query;
-	return (typeof value === 'string' ? value : JSON.stringify(value ?? args)).slice(0, 1000);
+	const input = typeof value === 'string' ? value : JSON.stringify(value ?? args);
+	return name === 'bash' ? input : input.slice(0, 1000);
 }
 
 /** Maps Pi JSONL's active parent chain into the same saved-message display kinds as Pi UI. */
@@ -72,7 +73,7 @@ export class PiChatSessionLoadService {
 					if (block.type === 'text' && block.text?.trim()) { messages.push({ id: `${entry.id}-${index}`, role: 'assistant', kind: 'text', content: block.text }); }
 					else if (block.type === 'thinking' && block.thinking?.trim()) { messages.push({ id: `${entry.id}-${index}`, role: 'assistant', kind: 'thinking', content: block.thinking }); }
 					else if (block.type === 'toolCall') {
-						const tool: Extract<PiChatMessage, { kind: 'tool' }> = { id: `${entry.id}-${index}`, role: 'assistant', kind: 'tool', toolName: block.name ?? '', input: toolInput(block.name ?? '', block.arguments ?? {}), state: 'running' };
+						const tool: Extract<PiChatMessage, { kind: 'tool' }> = { id: block.id ? `live-tool-${block.id}` : `${entry.id}-${index}`, role: 'assistant', kind: 'tool', toolName: block.name ?? '', input: toolInput(block.name ?? '', block.arguments ?? {}), state: 'running' };
 						messages.push(tool);
 						if (block.id) { toolCalls.set(block.id, tool); }
 					}
@@ -82,12 +83,17 @@ export class PiChatSessionLoadService {
 			} else if (message.role === 'custom' && message.display) {
 				messages.push({ id: entry.id, role: 'assistant', kind: 'text', content: textContent(message.content as Content) });
 			} else if (message.role === 'bashExecution') {
-				messages.push({ id: entry.id, role: 'assistant', kind: 'tool', toolName: 'bash', input: message.command ?? '', output: message.output?.slice(0, 4000), state: message.exitCode === 0 ? 'completed' : 'failed' });
+				messages.push({ id: entry.id, role: 'assistant', kind: 'tool', toolName: 'bash', input: message.command ?? '', output: message.output, state: message.exitCode === 0 ? 'completed' : 'failed' });
 			} else if (message.role === 'toolResult') {
-				const output = textContent(message.content as Content).slice(0, 4000);
 				const tool = message.toolCallId ? toolCalls.get(message.toolCallId) : undefined;
-				if (tool) { tool.output = output; tool.state = message.isError ? 'failed' : 'completed'; }
-				else { messages.push({ id: entry.id, role: 'assistant', kind: 'tool', toolName: message.toolName ?? '', input: message.toolName ?? '', output, state: message.isError ? 'failed' : 'completed' }); }
+				const name = tool?.toolName ?? message.toolName ?? '';
+				const text = textContent(message.content);
+				const output = name === 'bash' || name === 'edit' ? text : text.slice(0, 4000);
+				const patch = message.details?.patch ?? message.details?.diff;
+				const diff = name === 'edit' && typeof patch === 'string' ? patch : undefined;
+				const state = message.isError ? 'failed' : 'completed';
+				if (tool) { Object.assign(tool, { output, diff, state }); }
+				else { messages.push({ id: entry.id, role: 'assistant', kind: 'tool', toolName: name, input: name, output, diff, state }); }
 			}
 		}
 		return { modelName, messages, usage };

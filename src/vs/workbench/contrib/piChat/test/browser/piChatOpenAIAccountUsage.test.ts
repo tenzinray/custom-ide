@@ -23,8 +23,8 @@ suite('PiChatOpenAIAccountUsage', () => {
 			getOpenAIAccountUsage({ updatedAt: now, fiveHour: window(100, 2000), weekly: window(100, 3000) }, now),
 			getOpenAIAccountUsage({ updatedAt: now - 1000, fiveHour: window(100, 900), weekly: window(20, 3000) }, now),
 		], [
-			{ kind: 'unknown' }, { kind: 'unknown' }, { kind: 'available' },
-			{ kind: 'blocked', resetsAt: 2000 }, { kind: 'blocked', resetsAt: 3000 }, { kind: 'blocked', resetsAt: 3000 }, { kind: 'unknown' },
+			{ kind: 'unknown' }, { kind: 'unknown' }, { kind: 'available', fiveHour: 99.9, weekly: 50 },
+			{ kind: 'blocked', window: 'fiveHour', resetsAt: 2000 }, { kind: 'blocked', window: 'weekly', resetsAt: 3000 }, { kind: 'blocked', window: 'weekly', resetsAt: 3000 }, { kind: 'unknown' },
 		]);
 	});
 

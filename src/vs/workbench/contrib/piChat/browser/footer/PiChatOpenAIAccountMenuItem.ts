@@ -6,10 +6,13 @@
 import { $, append } from '../../../../../base/browser/dom.js';
 import { ActionViewItem, IActionViewItemOptions } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { IAction } from '../../../../../base/common/actions.js';
+import { safeIntl } from '../../../../../base/common/date.js';
 import { localize } from '../../../../../nls.js';
 import { PiChatOpenAIAccount } from '../../common/pi-chat-openai-account-types.js';
 import { getOpenAIAccountUsage } from '../openAIAccountUsage.js';
 import { formatOpenAILimitReset } from '../openAILimitReset.js';
+
+const usagePercent = safeIntl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 
 /** Account-row presentation only; quota fetching and blocking-window selection live elsewhere. */
 export class PiChatOpenAIAccountMenuItem extends ActionViewItem {
@@ -38,12 +41,14 @@ export class PiChatOpenAIAccountMenuItem extends ActionViewItem {
 		this.status.textContent = '';
 		let description: string;
 		if (usage.kind === 'available') {
-			this.status.classList.add('codicon', 'codicon-check');
-			description = localize('piChat.accountUsageAvailable', "Usage available");
+			const fiveHour = usagePercent.value.format(Math.min(99.9, usage.fiveHour) / 100);
+			const weekly = usagePercent.value.format(Math.min(99.9, usage.weekly) / 100);
+			this.status.textContent = localize('piChat.accountUsageAvailable', "5h {0} · Week {1}", fiveHour, weekly);
+			description = localize('piChat.accountUsagePercent', "{0} used in 5 hours, {1} used this week", fiveHour, weekly);
 		} else if (usage.kind === 'blocked') {
 			const remaining = formatOpenAILimitReset(usage.resetsAt);
-			this.status.textContent = remaining;
-			description = localize('piChat.accountUsageReset', "Available in {0}", remaining);
+			this.status.textContent = usage.window === 'fiveHour' ? localize('piChat.accountUsageFiveHourReset', "5h resets in {0}", remaining) : localize('piChat.accountUsageWeeklyReset', "Week resets in {0}", remaining);
+			description = this.status.textContent;
 		} else {
 			this.status.textContent = '—';
 			description = localize('piChat.accountUsageUnknown', "Usage unavailable");

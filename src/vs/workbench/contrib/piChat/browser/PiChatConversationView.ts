@@ -47,6 +47,8 @@ export class PiChatConversationView extends ViewPane {
 	protected override renderBody(container: HTMLElement): void {
 		super.renderBody(container);
 		this.conversation = this._register(this.piInstantiationService.createInstance(PiChatConversationContainer, container));
+		this.conversation.setVisible(this.isBodyVisible());
+		this._register(this.onDidChangeBodyVisibility(visible => this.conversation?.setVisible(visible)));
 		this._register(this.conversation.onDidChangeTitle(() => this.updateConversationTitle()));
 		this.updateConversationTitle();
 	}

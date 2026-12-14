@@ -29,6 +29,7 @@ export class PiChatConversationContainer extends Disposable {
 	get titleControl(): HTMLElement | undefined {
 		return this.selection.groups.length === 1 ? this.groups.get(this.selection.groups[0].id)?.tabs.element : undefined;
 	}
+	private visible = true;
 	private readonly groups = this._register(new DisposableMap<number, PiChatConversationGroup>());
 	private readonly picker = this._register(new MutableDisposable<PiChatRepoPicker>());
 	private grid: Grid<PiChatConversationGroup> | undefined;
@@ -77,6 +78,7 @@ export class PiChatConversationContainer extends Disposable {
 					this.grid.addView(group, Sizing.Distribute, reference, state.direction ?? Direction.Right);
 				}
 			}
+			group.setVisible(this.visible);
 			group.update(state);
 		}
 		for (const [id, group] of this.groups) {
@@ -92,6 +94,11 @@ export class PiChatConversationContainer extends Disposable {
 		}
 		this.titleChanged.fire();
 		this.layoutGrid();
+	}
+
+	setVisible(visible: boolean): void {
+		this.visible = visible;
+		for (const group of this.groups.values()) { group.setVisible(visible); }
 	}
 
 	layout(width: number, height: number): void {

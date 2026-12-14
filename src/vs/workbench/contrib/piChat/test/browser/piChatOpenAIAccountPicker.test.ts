@@ -62,11 +62,11 @@ suite('PiChatOpenAIAccountPicker', () => {
 		];
 		picker.update({ activeId: 'ready', accounts, busy: false });
 		host.querySelector<HTMLButtonElement>('button')!.click();
-		const rows = () => Array.from(mainWindow.document.querySelectorAll('.pi-chat-account-menu-row'), row => ({ email: row.querySelector('.action-label')?.textContent, available: !!row.querySelector('.pi-chat-account-usage-available.codicon-check'), countdown: row.querySelector('.pi-chat-account-usage-blocked')?.textContent, unknown: !!row.querySelector('.pi-chat-account-usage-unknown') }));
+		const rows = () => Array.from(mainWindow.document.querySelectorAll('.pi-chat-account-menu-row'), row => ({ email: row.querySelector('.action-label')?.textContent, available: row.querySelector('.pi-chat-account-usage-available')?.textContent, countdown: row.querySelector('.pi-chat-account-usage-blocked')?.textContent, unknown: !!row.querySelector('.pi-chat-account-usage-unknown') }));
 		assert.deepStrictEqual(rows(), [
-			{ email: 'ready@example.test', available: true, countdown: undefined, unknown: false },
-			{ email: 'blocked@example.test', available: false, countdown: '1h 30m', unknown: false },
-			{ email: 'unknown@example.test', available: false, countdown: undefined, unknown: true },
+			{ email: 'ready@example.test', available: '5h 50% · Week 30%', countdown: undefined, unknown: false },
+			{ email: 'blocked@example.test', available: undefined, countdown: '5h resets in 1h 30m', unknown: false },
+			{ email: 'unknown@example.test', available: undefined, countdown: undefined, unknown: true },
 		]);
 		picker.update({ activeId: 'ready', accounts: accounts.map(account => ({ ...account, limits: accounts[0].limits })), busy: false });
 		assert.strictEqual(rows().every(row => row.available && row.countdown === undefined), true);
@@ -89,22 +89,25 @@ suite('PiChatOpenAIAccountPicker', () => {
 		assert.deepStrictEqual({ selections, expanded: button.getAttribute('aria-expanded'), focused: mainWindow.document.activeElement === button }, { selections: ['b'], expanded: 'false', focused: true });
 	});
 
-	test('disables selection during turns/authentication and closes an open menu when busy', () => {
+	test('opens during turns and leaves account choices read-only until all turns finish', async () => {
 		const host = mainWindow.document.createElement('div');
-		const picker = store.add(new PiChatOpenAIAccountPicker(host, () => {}, contextViews()));
+		const selections: (string | undefined)[] = [];
+		const picker = store.add(new PiChatOpenAIAccountPicker(host, id => selections.push(id), contextViews()));
 		const button = host.querySelector<HTMLButtonElement>('button')!;
-		assert.strictEqual(button.disabled, false);
-		picker.update({ activeId: undefined, accounts: [], busy: false });
-		button.click();
-		assert.strictEqual(button.getAttribute('aria-expanded'), 'true');
+		const state = { activeId: 'a', accounts: [{ id: 'a', email: 'a@example.test' }, { id: 'b', email: 'b@example.test' }], busy: false };
+		picker.update(state);
 		picker.setBusy(true);
-		assert.deepStrictEqual({ disabled: button.disabled, expanded: button.getAttribute('aria-expanded') }, { disabled: true, expanded: 'false' });
-		picker.update({ activeId: undefined, accounts: [], busy: false });
-		assert.strictEqual(button.disabled, true);
+		button.click();
+		const labels = mainWindow.document.querySelectorAll<HTMLElement>('.pi-chat-account-menu .action-label');
+		labels[1].click();
+		assert.deepStrictEqual({ expanded: button.getAttribute('aria-expanded'), rowDisabled: labels[1].getAttribute('aria-disabled'), selected: selections }, { expanded: 'true', rowDisabled: 'true', selected: [] });
+		picker.update({ ...state, busy: true });
 		picker.setBusy(false);
-		picker.update({ activeId: undefined, accounts: [], busy: true });
-		assert.strictEqual(button.disabled, true);
-		picker.update({ activeId: undefined, accounts: [], busy: false });
-		assert.strictEqual(button.disabled, false);
+		labels[1].click();
+		assert.strictEqual(selections.length, 0);
+		picker.update(state);
+		labels[1].click();
+		await timeout(0);
+		assert.deepStrictEqual({ expanded: button.getAttribute('aria-expanded'), selected: selections }, { expanded: 'false', selected: ['b'] });
 	});
 });

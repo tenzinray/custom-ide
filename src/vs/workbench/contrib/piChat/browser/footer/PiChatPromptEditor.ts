@@ -10,6 +10,7 @@ import { isMacintosh } from '../../../../../base/common/platform.js';
 import { basename } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
+import { piChatFileReferences } from '../../common/pi-chat-types.js';
 
 /** Inline file references serialize as Markdown links in drafts, history, and Pi prompts. */
 export class PiChatPromptEditor extends Disposable {
@@ -26,6 +27,7 @@ export class PiChatPromptEditor extends Disposable {
 		// Like textarea.setRangeText, transcript updates must not look like user typing.
 		this._register(addDisposableListener(this.element, 'input', event => {
 			this.updatePlaceholder();
+			this.revealCaret();
 			if (this.replacingText) { event.stopImmediatePropagation(); }
 		}, true));
 		this._register(addDisposableListener(this.element.ownerDocument, 'selectionchange', () => {
@@ -33,6 +35,19 @@ export class PiChatPromptEditor extends Disposable {
 			if (selection?.rangeCount && this.element.contains(selection.getRangeAt(0).commonAncestorContainer)) {
 				this.savedSelection = { start: this.selectionStart, end: this.selectionEnd };
 			}
+		}));
+		this._register(addDisposableListener(this.element, 'copy', event => {
+			const selection = getWindow(this.element).getSelection();
+			if (!event.clipboardData || !selection?.rangeCount || selection.isCollapsed) { return; }
+			const range = selection.getRangeAt(0);
+			if (!this.element.contains(range.commonAncestorContainer)) { return; }
+			const selected = range.cloneContents();
+			// The selected fragment is supplied by the browser.
+			// eslint-disable-next-line no-restricted-syntax
+			if (!selected.querySelector('[data-file-uri]')) { return; }
+			// Chips are atomic. Copy their actual paths, not their short display labels.
+			event.clipboardData.setData('text/plain', this.serialize(selected, true));
+			event.preventDefault();
 		}));
 		this._register(addDisposableListener(this.element, 'paste', event => {
 			event.preventDefault();
@@ -53,7 +68,10 @@ export class PiChatPromptEditor extends Disposable {
 			}
 			if (event.key === 'Enter' && event.shiftKey) {
 				event.preventDefault();
+				const atEnd = this.selectionEnd === this.value.length;
 				this.element.ownerDocument.execCommand('insertLineBreak');
+				if (atEnd) { this.element.scrollTop = this.element.scrollHeight; }
+				else { this.revealCaret(); }
 			}
 		}));
 	}
@@ -67,9 +85,8 @@ export class PiChatPromptEditor extends Disposable {
 		this.savedSelection = undefined;
 		this.element.replaceChildren();
 		// Restore only our file links; ordinary pasted text is never interpreted as HTML.
-		const pattern = /\[([^\n]*?)\]\((file:\/\/\/[^\s)]+|vscode-remote:\/\/[^\s)]+)\)/g;
 		let offset = 0;
-		for (const match of text.matchAll(pattern)) {
+		for (const match of piChatFileReferences(text)) {
 			this.element.append(text.slice(offset, match.index), this.fileChip(URI.parse(match[2])));
 			offset = match.index! + match[0].length;
 		}
@@ -112,6 +129,29 @@ export class PiChatPromptEditor extends Disposable {
 		finally { this.replacingText = false; }
 	}
 
+	private revealCaret(): void {
+		if (this.element.scrollHeight <= this.element.clientHeight) { return; }
+		const selection = getWindow(this.element).getSelection();
+		if (!selection?.isCollapsed || !selection.focusNode || !this.element.contains(selection.focusNode)) { return; }
+		const range = selection.getRangeAt(0);
+		const after = range.cloneRange();
+		after.setEnd(this.element, this.element.childNodes.length);
+		// Chromium may report the preceding line's rectangle at a trailing line break.
+		// eslint-disable-next-line no-restricted-syntax
+		if (/^\n?$/.test(after.toString()) && after.cloneContents().querySelectorAll('br').length <= 1) {
+			this.element.scrollTop = this.element.scrollHeight;
+			return;
+		}
+		const caret = range.getClientRects()[0];
+		if (!caret?.height) { return; }
+		const viewport = this.element.getBoundingClientRect();
+		if (caret.bottom > viewport.top + this.element.clientHeight) {
+			this.element.scrollTop += Math.ceil(caret.bottom - viewport.top - this.element.clientHeight);
+		} else if (caret.top < viewport.top) {
+			this.element.scrollTop += Math.floor(caret.top - viewport.top);
+		}
+	}
+
 	private updatePlaceholder(): void {
 		this.placeholder.hidden = !!this.value;
 	}
@@ -152,14 +192,17 @@ export class PiChatPromptEditor extends Disposable {
 		return chip;
 	}
 
-	private serialize(node: Node): string {
+	private serialize(node: Node, clipboard = false): string {
 		if (node.nodeType === node.TEXT_NODE) { return (node.textContent ?? '').replace(/\u00a0/g, ' '); }
 		if (node instanceof getWindow(this.element).HTMLElement) {
 			const uri = node.dataset.fileUri;
-			if (uri) { return `[${basename(URI.parse(uri))}](${uri.replace(/\)/g, '%29')})`; }
+			if (uri) {
+				const resource = URI.parse(uri);
+				return clipboard ? (resource.scheme === 'file' ? resource.fsPath : uri) : `[${basename(resource)}](${uri.replace(/\)/g, '%29')})`;
+			}
 			if (node.tagName === 'BR') { return '\n'; }
 		}
-		return Array.from(node.childNodes, child => this.serialize(child)).join('');
+		return Array.from(node.childNodes, child => this.serialize(child, clipboard)).join('');
 	}
 
 	private selectionOffset(end: boolean): number {

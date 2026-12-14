@@ -10,6 +10,7 @@ export interface PiChatRunTool {
 	toolName: string;
 	input: string;
 	output?: string;
+	diff?: string;
 	state: 'running' | 'completed' | 'failed';
 }
 

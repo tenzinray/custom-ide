@@ -5,6 +5,7 @@
 
 import { $, addDisposableListener, append, getWindow } from '../../../../../base/browser/dom.js';
 import { ActionBar, ActionsOrientation } from '../../../../../base/browser/ui/actionbar/actionbar.js';
+import { IntervalTimer } from '../../../../../base/common/async.js';
 import { Action } from '../../../../../base/common/actions.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
@@ -17,6 +18,7 @@ export class PiChatOpenAIAccountPicker extends Disposable {
 	private readonly button: HTMLButtonElement;
 	private readonly label: HTMLElement;
 	private readonly menuItems = new Map<string, PiChatOpenAIAccountMenuItem>();
+	private readonly menuActions: Action[] = [];
 	private state: PiChatOpenAIAccounts | undefined;
 	private busy = false;
 	private openView: IOpenContextView | undefined;
@@ -42,19 +44,23 @@ export class PiChatOpenAIAccountPicker extends Disposable {
 		const active = state?.accounts.find(account => account.id === state.activeId);
 		this.label.textContent = active ? active.email.split('@')[0] : state ? localize('piChat.noAccount', "ChatGPT Account") : localize('piChat.loadingAccount', "Loading ChatGPT Account…");
 		this.button.setAttribute('aria-label', active ? localize('piChat.selectedAccount', "ChatGPT Account: {0}", active.email) : this.label.textContent);
-		this.button.disabled = !!state?.busy || this.busy;
-		this.label.classList.toggle('disabled', this.button.disabled);
 		if (this.openView) {
-			if (this.button.disabled || this.menuItems.size !== (state?.accounts.length ?? 0) || [...this.menuItems.keys()].some(id => !state?.accounts.some(account => account.id === id))) {
+			if (this.menuItems.size !== (state?.accounts.length ?? 0) || [...this.menuItems.keys()].some(id => !state?.accounts.some(account => account.id === id))) {
 				this.openView.close();
 			} else {
-				for (const account of state?.accounts ?? []) { this.menuItems.get(account.id)?.updateAccount(account); }
+				for (const action of this.menuActions) { action.enabled = !this.selectionLocked; }
+				this.refreshMenuUsage();
 			}
 		}
 	}
 
+	private get selectionLocked(): boolean { return this.busy || !!this.state?.busy; }
+
+	private refreshMenuUsage(): void {
+		for (const account of this.state?.accounts ?? []) { this.menuItems.get(account.id)?.updateAccount(account); }
+	}
+
 	private showMenu(): void {
-		if (this.button.disabled) { return; }
 		if (this.openView) { this.openView.close(); return; }
 		let menu: ActionBar | undefined;
 		this.button.setAttribute('aria-expanded', 'true');
@@ -65,7 +71,7 @@ export class PiChatOpenAIAccountPicker extends Disposable {
 				const disposables = new DisposableStore();
 				disposables.add(toDisposable(() => container.classList.remove('pi-chat-account-menu')));
 				menu = disposables.add(new ActionBar(container, {
-					orientation: ActionsOrientation.VERTICAL, ariaRole: 'menu', ariaLabel: localize('piChat.accountsMenu', "ChatGPT Accounts"), focusOnlyEnabledItems: true,
+					orientation: ActionsOrientation.VERTICAL, ariaRole: 'menu', ariaLabel: localize('piChat.accountsMenu', "ChatGPT Accounts"), focusOnlyEnabledItems: false,
 					actionViewItemProvider: (action, options) => {
 						const account = this.state?.accounts.find(account => account.id === action.id);
 						const item = new PiChatOpenAIAccountMenuItem(action, options, account);
@@ -73,10 +79,15 @@ export class PiChatOpenAIAccountPicker extends Disposable {
 						return item;
 					},
 				}));
-				const actions = (this.state?.accounts ?? []).map(account => disposables.add(new Action(account.id, account.email, '', true, () => this.onChange(account.id))));
-				if (!actions.length) { actions.push(disposables.add(new Action('piChat.noAccount', this.label.textContent ?? '', '', false))); }
-				actions.push(disposables.add(new Action('piChat.addAccount', localize('piChat.addAccount', "Add ChatGPT Account…"), '', true, () => this.onChange(undefined))));
+				const select = (id?: string) => { if (!this.selectionLocked) { this.onChange(id); } };
+				for (const account of this.state?.accounts ?? []) {
+					this.menuActions.push(disposables.add(new Action(account.id, account.email, '', !this.selectionLocked, () => select(account.id))));
+				}
+				const add = disposables.add(new Action('piChat.addAccount', localize('piChat.addAccount', "Add ChatGPT Account…"), '', !this.selectionLocked, () => select()));
+				const actions = this.menuActions.length ? [...this.menuActions, add] : [disposables.add(new Action('piChat.noAccount', this.label.textContent ?? '', '', false)), add];
+				this.menuActions.push(add);
 				menu.push(actions, { icon: false, label: true });
+				disposables.add(new IntervalTimer()).cancelAndSet(() => this.refreshMenuUsage(), 15_000, getWindow(container));
 				disposables.add(menu.onDidRun(() => { this.openView?.close(); this.button.focus(); }));
 				disposables.add(menu.onDidCancel(() => { this.openView?.close(); this.button.focus(); }));
 				disposables.add(menu.onDidBlur(() => this.openView?.close()));
@@ -91,7 +102,7 @@ export class PiChatOpenAIAccountPicker extends Disposable {
 				const active = this.state?.accounts.findIndex(account => account.id === this.state?.activeId) ?? -1;
 				if (active >= 0) { menu?.focus(active); } else { menu?.focus(true); }
 			},
-			onHide: () => { this.openView = undefined; this.menuItems.clear(); this.button.setAttribute('aria-expanded', 'false'); },
+			onHide: () => { this.openView = undefined; this.menuItems.clear(); this.menuActions.length = 0; this.button.setAttribute('aria-expanded', 'false'); },
 		});
 	}
 }

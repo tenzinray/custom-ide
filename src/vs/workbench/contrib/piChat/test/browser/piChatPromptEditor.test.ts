@@ -123,6 +123,24 @@ suite('PiChatPromptEditor', () => {
 		assert.deepStrictEqual({ value: editor.value, images: editor.element.querySelectorAll('img').length }, { value: 'one\ntwo\n<img src=x>', images: 0 });
 	});
 
+	test('copies selected attachment paths while keeping their short display labels', () => {
+		editor.value = 'review [report.png](file:///repo/a%20folder/report.png) please';
+		editor.focus();
+		editor.setSelectionRange(0, editor.value.length);
+		const clipboard = new DataTransfer();
+		editor.element.dispatchEvent(new ClipboardEvent('copy', { clipboardData: clipboard, bubbles: true, cancelable: true }));
+		assert.deepStrictEqual({ text: clipboard.getData('text/plain'), label: editor.element.querySelector('.pi-chat-file-reference')?.textContent }, { text: 'review /repo/a folder/report.png please', label: 'report.png' });
+	});
+
+	test('reveals an empty new line as soon as Shift+Enter is pressed', () => {
+		editor.element.style.cssText = 'height: 60px; width: 160px; overflow: auto; white-space: pre-wrap; font: 16px/20px monospace';
+		editor.value = 'one\ntwo\nthree';
+		editor.focus();
+		editor.setSelectionRange(editor.value.length, editor.value.length);
+		editor.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
+		assert.ok(editor.element.scrollTop > 0, JSON.stringify({ html: editor.element.innerHTML, scroll: editor.element.scrollHeight, client: editor.element.clientHeight, caret: mainWindow.getSelection()?.focusOffset, focused: mainWindow.document.activeElement === editor.element }));
+	});
+
 	test('file insertion participates in native undo', () => {
 		editor.value = 'draft ';
 		editor.focus();

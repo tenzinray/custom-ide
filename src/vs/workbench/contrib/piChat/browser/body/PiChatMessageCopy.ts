@@ -12,7 +12,7 @@ export class PiChatMessageCopy {
 
 	constructor(private readonly writeText: (text: string) => Promise<void>) { }
 
-	renderButton(parent: HTMLElement, id: string, text: string): HTMLButtonElement {
+	renderButton(parent: HTMLElement, id: string, text: string | (() => string)): HTMLButtonElement {
 		const button = append(parent, $('button.pi-chat-copy', { type: 'button', 'aria-label': localize('piChat.copyMessage', "Copy message"), title: localize('piChat.copyMessage', "Copy message") })) as HTMLButtonElement;
 		const icon = append(button, $('span.codicon', { 'aria-hidden': 'true' }));
 		const status = append(parent, $('span.pi-chat-sr-only', { role: 'status' }));
@@ -27,7 +27,7 @@ export class PiChatMessageCopy {
 		update();
 		const copy = async () => {
 			try {
-				await this.writeText(text);
+				await this.writeText(typeof text === 'string' ? text : text());
 				const until = Date.now() + 1800;
 				this.copiedUntil.set(id, until);
 				status.textContent = localize('piChat.copiedMessage', "Copied to clipboard");

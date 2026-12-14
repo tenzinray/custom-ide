@@ -3,84 +3,101 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { $, append, clearNode, getWindow } from '../../../../../base/browser/dom.js';
-import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { $, append, clearNode } from '../../../../../base/browser/dom.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { equals } from '../../../../../base/common/objects.js';
 import { localize } from '../../../../../nls.js';
 import { IMarkdownRendererService } from '../../../../../platform/markdown/browser/markdownRenderer.js';
-import { PiChatMessage, PiChatSessionHistory } from '../../common/pi-chat-types.js';
+import { PiChatMessage } from '../../common/pi-chat-types.js';
 import { PiChatQueuedPrompt } from '../../common/pi-chat-run-types.js';
 import { renderPiChatQueuedPrompts } from './PiChatQueuedPrompts.js';
 import { PiChatMessageCopy } from './PiChatMessageCopy.js';
-import { renderPiChatFileMarkdown } from './PiChatFileLinks.js';
-import { renderPiChatTool } from './PiChatToolMessage.js';
+import { RenderedPiChatMessage, renderPiChatMessageRow } from './PiChatMessageRow.js';
 
-/** Conversation body; saved and live assistant events group into Pi-style turns. */
-export function renderPiChatMessages(container: HTMLElement, history: PiChatSessionHistory, count: number, onLoadEarlier: () => void, onListen: (text: string, button: HTMLButtonElement, response: HTMLElement) => void, markdown: IMarkdownRendererService, copy: PiChatMessageCopy, queued: readonly PiChatQueuedPrompt[], onCancel: (id: string) => void, onSendNow: (id: string) => void, repoPath: string, linkFiles: (element: HTMLElement, disposables: DisposableStore) => void, workingStatus: HTMLElement): DisposableStore {
-	const disposables = new DisposableStore();
-	clearNode(container);
-	const messages = history.messages.slice(-count);
-	const list = append(container, $('.pi-chat-messages'));
-	if (history.messages.length > count) {
-		const older = append(list, $('button.pi-chat-load-earlier', {}, 'Load earlier messages'));
-		older.addEventListener('click', onLoadEarlier);
-	}
-	if (!messages.length) {
-		const empty = append(list, $('.pi-chat-empty'));
-		append(empty, $('h1', {}, localize('piChat.emptyConversation', "New Chat")));
-		renderPiChatQueuedPrompts(list, queued, onCancel, onSendNow);
-		append(list, workingStatus);
-		return disposables;
-	}
-	let assistantTurn: HTMLElement | undefined;
-	for (const message of messages) {
-		if (message.role === 'user') {
-			assistantTurn = undefined;
-			const row = append(list, $('.pi-chat-message-row.pi-chat-user'));
-			const bubble = append(row, $('.pi-chat-message-text', {}, message.content));
-			const actions = append(bubble, $('.pi-chat-user-actions'));
-			const button = copy.renderButton(actions, message.id, message.content);
-			bubble.addEventListener('click', () => {
-				// A drag-selection finishes with a click; don't copy over the selection.
-				if (getWindow(bubble).getSelection()?.isCollapsed !== false) { button.click(); }
-			});
-			continue;
-		}
-		if (!assistantTurn) {
-			const row = append(list, $('.pi-chat-message-row'));
-			assistantTurn = append(row, $('.pi-chat-assistant-turn'));
-		}
-		renderAssistantMessage(assistantTurn, message, onListen, markdown, copy, disposables, repoPath);
-	}
-	linkFiles(list, disposables);
-	renderPiChatQueuedPrompts(list, queued, onCancel, onSendNow);
-	append(list, workingStatus);
-	return disposables;
+function sameLiveMessage(live: PiChatMessage, saved: PiChatMessage): boolean {
+	if (live.id === saved.id) { return true; }
+	if (live.role === 'user') { return saved.role === 'user' && live.content === saved.content; }
+	return (live.kind === 'text' || live.kind === 'thinking') && saved.role === 'assistant' && saved.kind === live.kind && live.content === saved.content;
 }
 
-function renderAssistantMessage(turn: HTMLElement, message: Exclude<PiChatMessage, { role: 'user' }>, onListen: (text: string, button: HTMLButtonElement, response: HTMLElement) => void, markdown: IMarkdownRendererService, copy: PiChatMessageCopy, disposables: DisposableStore, repoPath: string): void {
-	if (message.kind === 'text') {
-		const response = append(turn, $('.pi-chat-assistant-response'));
-		const text = append(response, $('.pi-chat-assistant-text'));
-		const rendered = disposables.add(renderPiChatFileMarkdown(markdown, message.content, repoPath));
-		text.appendChild(rendered.element);
-		if (message.content.trim()) {
-			const actions = append(response, $('.pi-chat-response-actions'));
-			const listen = append(actions, $('button.pi-chat-listen', { title: 'Listen to this response' })) as HTMLButtonElement;
-			listen.addEventListener('click', () => onListen(message.content, listen, response));
-			append(listen, $('span.pi-chat-listen-icon', { 'aria-hidden': 'true' }));
-			append(listen, $('span', {}, 'Listen'));
-			copy.renderButton(actions, message.id, message.content);
+/** Retains unchanged rows (including their image, playback and disclosure DOM) across turn events. */
+export class PiChatConversationBody extends Disposable {
+	readonly element: HTMLElement;
+	private readonly older: HTMLButtonElement;
+	private readonly empty: HTMLElement;
+	private readonly tail: HTMLElement;
+	private readonly rows = this._register(new DisposableMap<string, RenderedPiChatMessage>());
+	private start: number | undefined;
+	private queued: readonly PiChatQueuedPrompt[] = [];
+
+	constructor(container: HTMLElement, onLoadEarlier: () => void,
+		private readonly onListen: (text: string, button: HTMLButtonElement, response: HTMLElement) => void,
+		private readonly markdown: IMarkdownRendererService, private readonly copy: PiChatMessageCopy,
+		private readonly onCancel: (id: string) => void, private readonly onSendNow: (id: string) => void,
+		private readonly repoPath: string, private readonly decorate: (element: HTMLElement, disposables: DisposableStore) => Promise<void>, workingStatus: HTMLElement) {
+		super();
+		clearNode(container);
+		this.element = append(container, $('.pi-chat-messages'));
+		this._register(toDisposable(() => this.element.remove()));
+		this.older = append(this.element, $('button.pi-chat-load-earlier', { type: 'button' }, localize('piChat.loadEarlier', "Load Earlier Messages"))) as HTMLButtonElement;
+		this.older.addEventListener('click', onLoadEarlier);
+		this.empty = append(this.element, $('.pi-chat-empty'));
+		append(this.empty, $('h1', {}, localize('piChat.emptyConversation', "New Chat")));
+		this.tail = append(this.element, $('.pi-chat-queued-prompts'));
+		append(this.element, workingStatus);
+	}
+
+	/** Saved JSONL assigns different IDs to live text and user messages. Adopt the saved IDs without remounting matching rows. */
+	adoptSavedMessages(live: readonly PiChatMessage[], saved: readonly PiChatMessage[], liveStart: number): void {
+		const priorId = live[liveStart - 1]?.id;
+		const savedStart = priorId ? saved.findIndex(message => message.id === priorId) + 1 : 0;
+		let before = saved.length;
+		for (let index = live.length - 1; index >= liveStart; index--) {
+			const message = live[index];
+			for (let candidate = before - 1; candidate >= savedStart; candidate--) {
+				const persisted = saved[candidate];
+				if (!sameLiveMessage(message, persisted)) { continue; }
+				before = candidate;
+				const row = this.rows.get(message.id);
+				if (row && message.id !== persisted.id && !this.rows.has(persisted.id)) {
+					this.rows.deleteAndLeak(message.id);
+					this.rows.set(persisted.id, row);
+					// A render may have been deferred during selection; only skip it if the row is current.
+					if (sameLiveMessage(row.message, persisted)) { row.message = persisted; }
+				}
+				break;
+			}
 		}
-	} else if (message.kind === 'tool') {
-		renderPiChatTool(turn, message);
-	} else if (message.kind === 'thinking') {
-		const details = append(turn, $('details.pi-chat-activity-row'));
-		const summary = append(details, $('summary'));
-		const text = message.content.replace(/\*\*/g, '');
-		append(summary, $('.codicon.codicon-cloud', { 'aria-hidden': 'true' }));
-		append(summary, $('span.pi-chat-activity-target', {}, text));
-		append(details, $('pre.pi-chat-activity-output', {}, text));
-	} else {
-		append(turn, $('.pi-chat-notice' + (message.noticeType === 'warning' ? '.pi-chat-warning' : ''), {}, message.content));
+	}
+
+	update(messages: readonly PiChatMessage[], count: number, queued: readonly PiChatQueuedPrompt[]): void {
+		// Keep the current leading row when messages arrive instead of sliding the window forward.
+		const requestedStart = Math.max(0, messages.length - count);
+		this.start = Math.min(this.start ?? requestedStart, requestedStart);
+		const visible = messages.slice(this.start);
+		const ids = new Set(visible.map(message => message.id));
+		for (const [id, row] of this.rows) {
+			if (!ids.has(id)) { row.element.remove(); this.rows.deleteAndDispose(id); }
+		}
+		this.older.hidden = this.start === 0;
+		this.empty.hidden = messages.length > 0;
+		let next = this.empty.nextSibling;
+		for (const message of visible) {
+			let row = this.rows.get(message.id);
+			if (!row) {
+				row = renderPiChatMessageRow(message, this.markdown, this.copy, this.repoPath, this.onListen, this.decorate);
+				this.rows.set(message.id, row);
+			} else if (row.message !== message) {
+				if (equals(row.message, message)) { row.message = message; }
+				else { row.update(message); }
+			}
+			if (row.element !== next) { this.element.insertBefore(row.element, next); }
+			next = row.element.nextSibling;
+		}
+		if (this.queued.length !== queued.length || this.queued.some((prompt, index) => prompt.id !== queued[index].id || prompt.text !== queued[index].text)) {
+			this.queued = queued;
+			clearNode(this.tail);
+			renderPiChatQueuedPrompts(this.tail, queued, this.onCancel, this.onSendNow);
+		}
 	}
 }

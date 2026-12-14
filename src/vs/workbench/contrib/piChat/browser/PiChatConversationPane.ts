@@ -11,7 +11,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { joinPath } from '../../../../base/common/resources.js';
 import { IPathService } from '../../../../platform/path/common/pathService.js';
 import { IPiChatOpenAIAccountService } from './PiChatOpenAIAccountService.js';
-import { Event } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
@@ -34,7 +34,7 @@ import { decoratePiChatPermissionLinks } from './body/PiChatPermissionLinks.js';
 import { PiChatInputCacheService } from './PiChatInputCacheService.js';
 import { IPiChatOpenAILimitsService } from './PiChatOpenAILimitsService.js';
 import { IPiChatSelectionService, PiChatSessionOpenOptions } from './PiChatSelectionService.js';
-import { renderPiChatMessages } from './body/PiChatConversationBody.js';
+import { PiChatConversationBody } from './body/PiChatConversationBody.js';
 import { renderPiChatNewChat } from './body/PiChatNewChatBody.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { PiChatSpeakPlayback } from './body/PiChatSpeakPlayback.js';
@@ -57,6 +57,9 @@ export class PiChatConversationPane extends Disposable {
 	private readonly body: HTMLElement;
 	private readonly bodyScroll: PiChatBodyScroll;
 	private readonly footer: HTMLElement;
+	private readonly transcript = this._register(new MutableDisposable<PiChatConversationBody>());
+	private readonly turnState = this._register(new Emitter<'running' | 'completed' | 'idle'>());
+	readonly onDidChangeTurnState = this.turnState.event;
 	private readonly renderedMessages = this._register(new MutableDisposable<DisposableStore>());
 	private readonly emptyPicker = this._register(new MutableDisposable<PiChatRepoPickerContainer>());
 	private readonly playback = this._register(new MutableDisposable<PiChatListenPlayback>());
@@ -79,6 +82,7 @@ export class PiChatConversationPane extends Disposable {
 	private history: PiChatSessionHistory | undefined;
 	private summary: PiChatSessionSummary | undefined;
 	private messageCount = 120;
+	private liveStart = 0;
 	private renderPending = false;
 	private showOpenAILimits = true;
 	private sessionOpenOptions: PiChatSessionOpenOptions = {};
@@ -198,6 +202,8 @@ export class PiChatConversationPane extends Disposable {
 		this.queued = [];
 		this.messageCount = 120;
 		const request = ++this.requestId;
+		this.transcript.clear();
+		this.playback.clear();
 		this.body.textContent = summary.isDraft ? '' : localize('piChat.loadingConversation', "Loading conversation...");
 		this.renderFooter();
 		this.render();
@@ -218,6 +224,8 @@ export class PiChatConversationPane extends Disposable {
 				}
 			} else {
 				this.sending = true;
+				this.liveStart = history.messages.length;
+				this.turnState.fire('running');
 				this.workingStatus.setState(true, snapshot.compacting);
 				this.footerControls.value?.setBusy(true);
 				void this.watchRun(summary, request);
@@ -273,13 +281,17 @@ export class PiChatConversationPane extends Disposable {
 	}
 
 	private render(scrollToLatest = true): void {
-		// Streaming replaces message nodes; keep an active drag-selection intact until it is cleared.
+		// Don't modify a message while the reader is selecting text.
 		if (this.hasSelectedText()) { this.renderPending = true; return; }
 		this.renderPending = false;
 		this.bodyScroll.setEnabled(!!this.summary && (!this.summary.isDraft || !!this.history?.messages.length));
 		const follow = scrollToLatest && this.bodyScroll.shouldFollow;
 		const previousTop = this.body.scrollTop;
-		this.playback.clear();
+		if (!this.history || (this.summary?.isDraft && !this.history.messages.length)) {
+			this.bodyScroll.observeContent(undefined);
+			this.transcript.clear();
+			this.playback.clear();
+		}
 		this.renderedMessages.clear();
 		if (this.summary) { this.emptyPicker.clear(); }
 		if (!this.summary) {
@@ -297,22 +309,25 @@ export class PiChatConversationPane extends Disposable {
 				this.clearDraft();
 			});
 		} else if (this.history) {
-			this.renderedMessages.value = renderPiChatMessages(this.body, this.history, this.messageCount, () => {
-				const previousHeight = this.body.scrollHeight;
-				const previousTop = this.body.scrollTop;
-				this.messageCount += 120;
-				this.render(false);
-				getWindow(this.body).requestAnimationFrame(() => {
+			if (!this.transcript.value) {
+				const repoPath = this.summary.repoPath;
+				this.transcript.value = new PiChatConversationBody(this.body, () => {
+					const previousHeight = this.body.scrollHeight;
+					const previousTop = this.body.scrollTop;
+					this.messageCount += 120;
+					this.render(false);
 					this.body.scrollTop = previousTop + this.body.scrollHeight - previousHeight;
-				});
-			}, (text, button, response) => {
-				if (this.playback.value?.button === button) { this.playback.value.onClick(); }
-				else { this.playback.value = new PiChatListenPlayback(button, response, this.commands, text); }
-			}, this.markdown, this.copy, this.queued, id => { void this.cancelQueued(id); }, id => { void this.sendQueuedNow(id); }, this.summary.repoPath, (element, disposables) => {
-				this.speakPlayback.connect(element, disposables);
-				decoratePiChatPermissionLinks(element, text => this.footerControls.value?.restore(text), disposables);
-				decoratePiChatFileLinks(element, this.summary!.repoPath, this.fileLinks, this.hover, disposables);
-			}, this.workingStatus.element);
+				}, (text, button, response) => {
+					if (this.playback.value?.button === button) { this.playback.value.onClick(); }
+					else { this.playback.value = new PiChatListenPlayback(button, response, this.commands, text); }
+				}, this.markdown, this.copy, id => { void this.cancelQueued(id); }, id => { void this.sendQueuedNow(id); }, repoPath, (element, disposables) => {
+					this.speakPlayback.connect(element, disposables);
+					decoratePiChatPermissionLinks(element, text => this.footerControls.value?.restore(text), disposables);
+					return decoratePiChatFileLinks(element, repoPath, this.fileLinks, this.hover, disposables);
+				}, this.workingStatus.element);
+				this.bodyScroll.observeContent(this.transcript.value.element);
+			}
+			this.transcript.value.update(this.history.messages, this.messageCount, this.queued);
 		}
 		this.bodyScroll.afterRender(follow, previousTop);
 	}
@@ -328,6 +343,7 @@ export class PiChatConversationPane extends Disposable {
 			return;
 		}
 		this.sending = true;
+		this.turnState.fire('running');
 		this.workingStatus.setState(true, false);
 		this.footerControls.value?.setBusy(true);
 		try {
@@ -338,6 +354,7 @@ export class PiChatConversationPane extends Disposable {
 			await this.commands.executeCommand('piChat.startTurn', summary.id, summary.sessionFile.fsPath, summary.repoPath, text, modelName || undefined);
 			this.logService.info('[Pi Chat] Start turn command accepted', { id: summary.id, request });
 			if (request !== this.requestId || this._store.isDisposed) { return; }
+			this.liveStart = this.history?.messages.length ?? 0;
 			this.history?.messages.push({ id: `live-user-${Date.now()}`, role: 'user', content: text });
 			this.render();
 			void this.watchRun(summary, request);
@@ -345,6 +362,7 @@ export class PiChatConversationPane extends Disposable {
 			this.logService.error('[Pi Chat] Send failed', error);
 			if (request === this.requestId && !this._store.isDisposed) {
 				this.sending = false;
+				this.turnState.fire('idle');
 				this.workingStatus.setState(false, false);
 				this.footerControls.value?.setBusy(false);
 				this.showRunError(error);
@@ -375,13 +393,16 @@ export class PiChatConversationPane extends Disposable {
 				if (error?.type === 'error') { throw new Error(error.message); }
 				if (snapshot.events.some(event => event.type === 'complete')) {
 					const updated: PiChatSessionSummary = { ...(this.summary?.id === summary.id ? this.summary : summary), sessionFile: URI.file(summary.sessionFile.fsPath), isDraft: false, lastMessageAt: new Date().toISOString() };
-					this.summary = updated;
-					this.history = await this.loader.loadSession(updated);
+					const saved = await this.loader.loadSession(updated);
 					if (request !== this.requestId || this._store.isDisposed) { return; }
+					this.transcript.value?.adoptSavedMessages(this.history!.messages, saved.messages, this.liveStart);
+					this.summary = updated;
+					this.history = saved;
 					this.renderHeader();
 					void this.loadContextUsage(updated, request, this.history);
 					this.inputCache.setQueued(summary.id, []);
 					this.sending = false;
+					this.turnState.fire('completed');
 					this.footerControls.value?.setBusy(false);
 					this.render();
 					this.selection.updateSession(updated);
@@ -394,7 +415,12 @@ export class PiChatConversationPane extends Disposable {
 		} catch (error) {
 			if (request === this.requestId && !this._store.isDisposed) { this.showRunError(error); void this.openAILimits.refresh(); }
 		} finally {
-			if (request === this.requestId && !this._store.isDisposed) { this.sending = false; this.workingStatus.setState(false, false); this.footerControls.value?.setBusy(false); }
+			if (request === this.requestId && !this._store.isDisposed) {
+				if (this.sending) { this.turnState.fire('idle'); }
+				this.sending = false;
+				this.workingStatus.setState(false, false);
+				this.footerControls.value?.setBusy(false);
+			}
 		}
 	}
 

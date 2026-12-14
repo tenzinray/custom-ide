@@ -77,6 +77,22 @@ suite('PiChatBodyScroll Editor Visibility', () => {
 		assert.deepStrictEqual({ top: body.scrollTop, following: scroll.shouldFollow }, { top: 320, following: false });
 	});
 
+	test('does not pull the reader down if scrolling up precedes the scroll event', async () => {
+		scroll.observeContent(content);
+		scroll.afterRender(true, 0);
+		body.scrollTop = 240;
+		const follow = scroll.shouldFollow;
+		content.style.height = '1800px';
+		scroll.afterRender(follow, 240);
+		await frame();
+		assert.deepStrictEqual({ top: body.scrollTop, following: scroll.shouldFollow }, { top: 240, following: false });
+		(shell.querySelector('button') as HTMLButtonElement).click();
+		content.style.height = '2100px';
+		await frame();
+		await frame();
+		assert.strictEqual(body.scrollTop, 2000);
+	});
+
 	test('follows new messages received while hidden if the reader was already at the bottom', async () => {
 		scroll.afterRender(true, 0);
 		hideEditor(); // Also invalidates the pending visible-render animation frame.

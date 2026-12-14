@@ -33,7 +33,9 @@ export class PiChatSpeakPlayback extends Disposable {
 		const fresh: SpeakRow[] = [];
 		// Tool rendering owns these explicit speech markers; never infer actions from prose.
 		// eslint-disable-next-line no-restricted-syntax
-		for (const button of root.querySelectorAll<HTMLButtonElement>('button[data-pi-speak-text]')) {
+		const buttons = root.querySelectorAll<HTMLButtonElement>('button[data-pi-speak-text]');
+		if (!buttons.length) { return; }
+		for (const button of buttons) {
 			const id = button.dataset.piSpeakId!;
 			let entry = this.rows.get(id);
 			if (!entry) {

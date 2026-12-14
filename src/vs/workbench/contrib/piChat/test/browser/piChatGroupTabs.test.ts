@@ -106,6 +106,25 @@ suite('Pi chat title tabs', () => {
 		});
 	});
 
+	test('shows background turns without remounting tabs and clears completion when seen', () => {
+		const tabs = createTabs(() => { }, () => { }, () => { });
+		tabs.render(groups[0]);
+		tabs.setVisibleSession('book');
+		const indicators = tabs.element.querySelectorAll<HTMLElement>('.pi-chat-tab-status');
+		tabs.setTurnStatus('book', 'running');
+		tabs.setTurnStatus('custom-ide', 'running');
+		assert.deepStrictEqual([...indicators].map(element => element.hidden ? '' : element.getAttribute('aria-label')), ['', 'Turn in Progress']);
+		tabs.setTurnStatus('custom-ide', 'completed');
+		assert.strictEqual(indicators[1].getAttribute('aria-label'), 'Unread Completed Turn');
+		tabs.setVisibleSession('custom-ide');
+		tabs.setTurnStatus('book', 'completed');
+		tabs.setVisibleSession('book');
+		assert.deepStrictEqual([...indicators].map(element => element.hidden), [true, true]);
+		tabs.setVisibleSession(undefined);
+		tabs.setTurnStatus('book', 'completed');
+		assert.strictEqual(indicators[0].hidden, false);
+	});
+
 	test('rerender replaces tab controls without duplicating the plus action', () => {
 		let created = 0;
 		const tabs = createTabs(() => { created++; }, () => { }, () => { });

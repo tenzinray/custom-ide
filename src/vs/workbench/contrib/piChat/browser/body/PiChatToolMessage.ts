@@ -18,7 +18,8 @@ const appearance: Record<string, [string, string]> = {
 export function renderPiChatTool(turn: HTMLElement, message: Extract<PiChatMessage, { kind: 'tool' }>): void {
 	const spoken = message.toolName === 'bash' ? getPiChatSpeakText(message.input) : undefined;
 	const [label, icon] = appearance[message.toolName] ?? [message.toolName, 'tools'];
-	const details = !!message.output || spoken !== undefined;
+	const command = message.toolName === 'bash' && spoken === undefined;
+	const details = command || !!message.output || !!message.diff || spoken !== undefined;
 	const row = append(turn, $(details ? 'details.pi-chat-activity-row' : 'div.pi-chat-activity-row'));
 	const summary = append(row, $(details ? 'summary' : 'div.pi-chat-tool-summary'));
 	if (spoken !== undefined) {
@@ -31,5 +32,18 @@ export function renderPiChatTool(turn: HTMLElement, message: Extract<PiChatMessa
 	if (message.toolName === 'read' || message.toolName === 'edit' || message.toolName === 'write') { target.setAttribute('data-pi-file-path', ''); }
 	const stateIcon = message.state === 'failed' ? 'error' : message.state === 'running' ? 'loading' : 'check';
 	append(summary, $(`span.pi-chat-activity-state.codicon.codicon-${stateIcon}`, { title: message.state, 'aria-label': message.state }));
-	if (spoken !== undefined || message.output) { append(row, $('pre.pi-chat-activity-output', {}, spoken ?? message.output ?? '')); }
+	if (command) {
+		append(row, $('div.pi-chat-tool-detail-label', {}, localize('piChat.toolCommand', "Command")));
+		append(row, $('pre.pi-chat-activity-output', {}, message.input));
+	}
+	if (message.diff) {
+		append(row, $('div.pi-chat-tool-detail-label', {}, localize('piChat.toolChanges', "Changes")));
+		append(row, $('pre.pi-chat-activity-output', {}, message.diff));
+	}
+	if (spoken === undefined && (command || (message.diff && message.output))) {
+		append(row, $('div.pi-chat-tool-detail-label', {}, localize('piChat.toolOutput', "Output")));
+	}
+	if (spoken !== undefined || message.output || command) {
+		append(row, $('pre.pi-chat-activity-output', {}, spoken ?? (message.output || (message.state === 'running' ? localize('piChat.toolPendingOutput', "Waiting for output…") : localize('piChat.toolEmptyOutput', "No output")))));
+	}
 }

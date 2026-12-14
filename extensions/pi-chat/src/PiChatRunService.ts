@@ -151,11 +151,13 @@ function emit(run: Run, event: PiChatRunEvent): void {
 
 function toolInput(name: string, args: Record<string, unknown>): string {
 	const value = name === 'bash' ? args.command : args.path ?? args.pattern ?? args.query ?? args.url;
-	return (typeof value === 'string' ? value : JSON.stringify(args)).slice(0, 1000);
+	const input = typeof value === 'string' ? value : JSON.stringify(args);
+	return name === 'bash' ? input : input.slice(0, 1000);
 }
 
-function toolOutput(content: readonly { type: string; text?: string }[]): string {
-	return content.filter(block => block.type === 'text').map(block => block.text ?? '').join('\n').slice(0, 4000);
+function toolOutput(name: string, content: readonly { type: string; text?: string }[]): string {
+	const output = content.filter(block => block.type === 'text').map(block => block.text ?? '').join('\n');
+	return name === 'bash' || name === 'edit' ? output : output.slice(0, 4000);
 }
 
 function forward(event: AgentSessionEvent, run: Run, turn: { index: number; inputs: Map<string, string> }): void {
@@ -181,8 +183,10 @@ function forward(event: AgentSessionEvent, run: Run, turn: { index: number; inpu
 	} else if (event.type === 'tool_execution_update' || event.type === 'tool_execution_end') {
 		forwarded = true;
 		const input = turn.inputs.get(event.toolCallId) ?? event.toolName;
-		const content = event.type === 'tool_execution_end' ? event.result.content : event.partialResult.content;
-		emit(run, { type: 'tool', message: { id: `live-tool-${event.toolCallId}`, role: 'assistant', kind: 'tool', toolName: event.toolName, input, output: toolOutput(content), state: event.type === 'tool_execution_end' ? event.isError ? 'failed' : 'completed' : 'running' } });
+		const result = event.type === 'tool_execution_end' ? event.result : event.partialResult;
+		const patch = result.details?.patch ?? result.details?.diff;
+		const diff = event.toolName === 'edit' && typeof patch === 'string' ? patch : undefined;
+		emit(run, { type: 'tool', message: { id: `live-tool-${event.toolCallId}`, role: 'assistant', kind: 'tool', toolName: event.toolName, input, diff, output: toolOutput(event.toolName, result.content), state: event.type === 'tool_execution_end' ? event.isError ? 'failed' : 'completed' : 'running' } });
 		if (event.type === 'tool_execution_end') { turn.inputs.delete(event.toolCallId); }
 	}
 	if (!forwarded) { emit(run, { type: 'activity' }); }

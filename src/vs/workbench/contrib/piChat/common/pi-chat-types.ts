@@ -31,6 +31,11 @@ export type PiChatMessage =
 	| PiChatRunTool
 	| { id: string; role: 'assistant'; kind: 'notice'; noticeType: 'compaction' | 'branchSummary' | 'warning' | 'cancelled'; content: string };
 
+/** Explicit file references serialized by the prompt editor (not arbitrary user Markdown). */
+export function piChatFileReferences(text: string) {
+	return text.matchAll(/\[([^\n]*?)\]\((file:\/\/\/[^\s)]+|vscode-remote:\/\/[^\s)]+)\)/g);
+}
+
 export interface PiChatSessionHistory {
 	readonly modelName: string;
 	readonly messages: PiChatMessage[];

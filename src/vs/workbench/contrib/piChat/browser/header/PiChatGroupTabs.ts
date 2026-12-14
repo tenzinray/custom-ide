@@ -17,6 +17,9 @@ export class PiChatGroupTabs extends Disposable {
 	private readonly scroller: HTMLElement;
 	private readonly tabs: HTMLElement;
 	private readonly rendered = this._register(new DisposableStore());
+	private readonly indicators = new Map<string, HTMLElement>();
+	private readonly turnStatuses = new Map<string, 'running' | 'completed'>();
+	private visibleSessionId: string | undefined;
 	private activeTab: HTMLElement | undefined;
 
 	constructor(private readonly onNew: () => void,
@@ -36,7 +39,11 @@ export class PiChatGroupTabs extends Disposable {
 		this.rendered.clear();
 		this.activeTab = undefined;
 		clearNode(this.tabs);
+		this.indicators.clear();
 		const entries = group.tabs;
+		for (const id of this.turnStatuses.keys()) {
+			if (!entries.some(tab => tab.id === id)) { this.turnStatuses.delete(id); }
+		}
 		for (const [index, session] of entries.entries()) {
 			const active = session.id === group.activeSessionId;
 			const tab = append(this.tabs, $('li.action-item.pi-chat-group-tab', { role: 'tab', tabindex: active ? '0' : '-1', 'aria-selected': String(active), draggable: 'true' }));
@@ -46,6 +53,8 @@ export class PiChatGroupTabs extends Disposable {
 			const hoverText = isPiChatSessionTab(session) ? `${session.repoPath}\n${session.isDraft ? localize('piChat.draftTab', "New Chat") : new Date(session.lastMessageAt).toLocaleString()}` : label;
 			this.rendered.add(this.hover.setupDelayedHover(tab, { content: hoverText }));
 			const duplicates = entries.filter(entry => isPiChatSessionTab(entry) && getPiChatSessionLabel(entry) === label).length;
+			this.indicators.set(session.id, append(tab, $('span.pi-chat-tab-status', { hidden: 'true' })));
+			this.updateStatus(session.id);
 			const name = append(tab, $('span.action-label.pi-chat-group-tab-label', {}, duplicates > 1 ? `${label} · ${index + 1}` : label));
 			this.rendered.add(addDisposableListener(tab, 'contextmenu', event => {
 				event.preventDefault();
@@ -75,6 +84,32 @@ export class PiChatGroupTabs extends Disposable {
 		this.rendered.add(addDisposableListener(button, 'click', this.onNew));
 		this.rendered.add(this.hover.setupDelayedHover(button, { content: label }));
 		this.revealActiveTab();
+	}
+
+	setVisibleSession(id: string | undefined): void {
+		const previous = this.visibleSessionId;
+		this.visibleSessionId = id;
+		if (id && this.turnStatuses.get(id) === 'completed') { this.turnStatuses.delete(id); }
+		if (previous) { this.updateStatus(previous); }
+		if (id && id !== previous) { this.updateStatus(id); }
+	}
+
+	setTurnStatus(id: string, status: 'running' | 'completed' | 'idle'): void {
+		if (status === 'running' || (status === 'completed' && id !== this.visibleSessionId)) { this.turnStatuses.set(id, status); }
+		else { this.turnStatuses.delete(id); }
+		this.updateStatus(id);
+	}
+
+	private updateStatus(id: string): void {
+		const indicator = this.indicators.get(id);
+		if (!indicator) { return; }
+		const status = id === this.visibleSessionId ? undefined : this.turnStatuses.get(id);
+		indicator.hidden = !status;
+		indicator.className = `pi-chat-tab-status${status === 'running' ? ' codicon codicon-loading pi-chat-tab-running' : status === 'completed' ? ' codicon codicon-check pi-chat-tab-completed' : ''}`;
+		if (status) {
+			indicator.setAttribute('role', 'img');
+			indicator.setAttribute('aria-label', status === 'running' ? localize('piChat.tabRunning', "Turn in Progress") : localize('piChat.tabCompleted', "Unread Completed Turn"));
+		}
 	}
 
 	revealActiveTab(): void {

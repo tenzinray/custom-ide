@@ -34,6 +34,8 @@ export class PiChatConversationGroup extends Disposable implements IView {
 	private readonly title: HTMLElement;
 	readonly tabs: PiChatGroupTabs;
 	private readonly panes = this._register(new DisposableMap<string, PiChatConversationPane>());
+	private readonly paneListeners = this._register(new DisposableMap<string>());
+	private visible = true;
 	private readonly emptyPane = this._register(new MutableDisposable<PiChatConversationPane>());
 	private state: PiChatGroup | undefined;
 	private readonly sessions: PiChatSessionListService;
@@ -102,24 +104,45 @@ export class PiChatConversationGroup extends Disposable implements IView {
 		this.state = group;
 		if (!this.rename.isEditing) { this.tabs.render(group); }
 		for (const [id, pane] of this.panes) {
-			if (!group.tabs.some(tab => tab.id === id)) { pane.element.remove(); this.panes.deleteAndDispose(id); }
+			if (!group.tabs.some(tab => tab.id === id)) {
+				pane.element.remove();
+				this.paneListeners.deleteAndDispose(id);
+				this.panes.deleteAndDispose(id);
+				this.tabs.setTurnStatus(id, 'idle');
+			}
 		}
 		for (const session of group.tabs) {
 			let pane = this.panes.get(session.id);
 			if (!pane) {
 				pane = this.instantiation.createInstance(PiChatConversationPane, this.body);
 				this.panes.set(session.id, pane);
+				this.paneListeners.set(session.id, pane.onDidChangeTurnState(status => this.tabs.setTurnStatus(session.id, status)));
 				if (isPiChatSessionTab(session)) { void pane.show(session).catch(error => this.notifications.error(error)); }
 				else { pane.setSessionOpenOptions({ groupId: this.id, replaceTabId: session.id }); }
 			}
 			pane.setShowOpenAILimits(this.showOpenAILimits && session.id === group.activeSessionId);
-			pane.element.hidden = session.id !== group.activeSessionId;
+			this.updatePaneVisibility(pane, session.id === group.activeSessionId);
 		}
 		if (!group.activeSessionId && !this.emptyPane.value) {
 			this.emptyPane.value = this.instantiation.createInstance(PiChatConversationPane, this.body);
 			this.emptyPane.value.setSessionOpenOptions({ groupId: this.id });
 		}
-		if (this.emptyPane.value) { this.emptyPane.value.element.hidden = !!group.activeSessionId; }
+		if (this.emptyPane.value) { this.updatePaneVisibility(this.emptyPane.value, !group.activeSessionId); }
+		this.tabs.setVisibleSession(this.visible ? group.activeSessionId : undefined);
+	}
+
+	setVisible(visible: boolean): void {
+		if (visible === this.visible) { return; }
+		this.visible = visible;
+		for (const [id, pane] of this.panes) { this.updatePaneVisibility(pane, id === this.state?.activeSessionId); }
+		if (this.emptyPane.value) { this.updatePaneVisibility(this.emptyPane.value, !this.state?.activeSessionId); }
+		this.tabs.setVisibleSession(visible ? this.state?.activeSessionId : undefined);
+	}
+
+	private updatePaneVisibility(pane: PiChatConversationPane, active: boolean): void {
+		if (!active || !this.visible) { pane.setVisible(false); }
+		pane.element.hidden = !active;
+		if (active && this.visible) { pane.setVisible(true); }
 	}
 
 	insertFiles(resources: readonly URI[]): boolean {
