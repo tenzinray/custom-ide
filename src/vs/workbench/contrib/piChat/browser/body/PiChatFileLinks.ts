@@ -7,6 +7,7 @@ import { addDisposableListener, getWindow } from '../../../../../base/browser/do
 import { getDefaultHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegateFactory.js';
 import { MarkdownString, resolveWithBaseUri } from '../../../../../base/common/htmlContent.js';
 import { basename } from '../../../../../base/common/resources.js';
+import { localize } from '../../../../../nls.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IMarkdownRenderer } from '../../../../../platform/markdown/browser/markdownRenderer.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -35,6 +36,18 @@ export function renderPiChatFileMarkdown(markdown: IMarkdownRenderer, content: s
 	for (const anchor of rendered.element.querySelectorAll<HTMLAnchorElement>('a[data-href]')) {
 		const target = targets.get(anchor.getAttribute('data-href')!)?.shift();
 		if (target !== undefined) { anchor.setAttribute('data-href', target); }
+	}
+	// Let an oversized table scroll locally instead of squeezing columns or widening the transcript.
+	// The Markdown renderer owns these table nodes as well.
+	// eslint-disable-next-line no-restricted-syntax
+	for (const table of rendered.element.querySelectorAll('table')) {
+		const viewport = table.ownerDocument.createElement('div');
+		viewport.className = 'pi-chat-markdown-table';
+		viewport.tabIndex = 0;
+		viewport.setAttribute('role', 'region');
+		viewport.setAttribute('aria-label', localize('piChat.markdownTable', "Table"));
+		table.before(viewport);
+		viewport.append(table);
 	}
 	return rendered;
 }

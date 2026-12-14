@@ -153,6 +153,14 @@ suite('PiChatFileLinks', () => {
 		assert.deepStrictEqual({ slots: rendered.element.querySelectorAll('.pi-chat-image-preview-slot').length, paths: rendered.element.querySelectorAll('a.pi-chat-file-link:not(.pi-chat-image-preview)').length }, { slots: 1, paths: 2 });
 	});
 
+	test('wraps each Markdown table in its own keyboard-accessible scroll region', () => {
+		const rendered = store.add(renderPiChatFileMarkdown({ render: renderMarkdown }, '| ID | Notes |\n|---|---|\n| One | Details |\n\nOutside the table.', '/repo-a'));
+		const viewport = rendered.element.querySelector<HTMLElement>('.pi-chat-markdown-table');
+		assert.deepStrictEqual({ role: viewport?.getAttribute('role'), tabIndex: viewport?.tabIndex, heading: viewport?.querySelector('th')?.textContent, next: viewport?.nextElementSibling?.textContent }, {
+			role: 'region', tabIndex: 0, heading: 'ID', next: 'Outside the table.',
+		});
+	});
+
 	test('image previews stay under their own links inside table cells and list items', async () => {
 		for (const name of ['first.png', 'second.png']) {
 			const resource = URI.file(`/repo-a/${name}`);
