@@ -77,15 +77,32 @@ suite('PiChatConversationBody', () => {
 		assert.deepStrictEqual(messages.map(message => message.role === 'assistant' && message.kind === 'tool' && [message.input, message.output?.length, message.diff]), [[command, 4100, undefined], ['file.ts', 30, diff]]);
 	});
 
-	test('shows attachment basenames and separate full command, edit patch and output', () => {
+	test('shows attachment basenames and separates command output from numbered edit hunks', () => {
 		const command = `printf '${'x'.repeat(1500)}'`;
 		body.update([
 			{ id: 'user', role: 'user', content: 'see [image.png](file:///repo/assets/image.png)' },
 			{ id: 'command', role: 'assistant', kind: 'tool', toolName: 'bash', input: command, output: 'command output', state: 'completed' },
-			{ id: 'edit', role: 'assistant', kind: 'tool', toolName: 'edit', input: 'src/file.ts', output: 'Successfully replaced 1 block.', diff: '-old\n+new', state: 'completed' },
+			{ id: 'edit', role: 'assistant', kind: 'tool', toolName: 'edit', input: 'src/file.ts', output: 'Successfully replaced 2 blocks.', diff: '--- src/file.ts\n+++ src/file.ts\n@@ -8,2 +8,3 @@\n \tbefore\n-\told\n+\tnew\n+\t<img>\n@@ -40 +41,0 @@\n-gone\n\\ No newline at end of file\n', state: 'completed' },
 		], 3, []);
-		assert.deepStrictEqual({ attachment: body.element.querySelector('a[data-pi-attachment]')?.textContent, sections: [...body.element.querySelectorAll('details pre')].map(pre => pre.textContent) }, {
-			attachment: 'image.png', sections: [command, 'command output', '-old\n+new', 'Successfully replaced 1 block.'],
+		const diff = body.element.querySelector('.pi-chat-tool-diff')!;
+		assert.deepStrictEqual({
+			attachment: body.element.querySelector('a[data-pi-attachment]')?.textContent,
+			sections: [...body.element.querySelectorAll('details pre')].map(pre => pre.textContent),
+			rows: [...diff.querySelectorAll('tr')].map(row => [row.className, ...[...row.cells].map(cell => cell.textContent)]),
+			imageElements: diff.querySelectorAll('img').length,
+		}, {
+			attachment: 'image.png', sections: [command, 'command output', 'Successfully replaced 2 blocks.'],
+			rows: [
+				['pi-chat-diff-hunk', '@@ -8,2 +8,3 @@'],
+				['pi-chat-diff-context', '8', '8', '', '\tbefore'],
+				['pi-chat-diff-removed', '9', '', '-', '\told'],
+				['pi-chat-diff-added', '', '9', '+', '\tnew'],
+				['pi-chat-diff-added', '', '10', '+', '\t<img>'],
+				['pi-chat-diff-hunk', '@@ -40 +41,0 @@'],
+				['pi-chat-diff-removed', '40', '', '-', 'gone'],
+				['pi-chat-diff-note', '\\ No newline at end of file'],
+			],
+			imageElements: 0,
 		});
 	});
 });

@@ -126,6 +126,18 @@
 .pi-chat-speak-icon:focus-visible { outline: var(--vscode-strokeThickness) solid var(--vscode-focusBorder); }
 .pi-chat-speak-icon:disabled { cursor: progress; }
 .pi-chat-tool-detail-label { margin: 8px 8px 4px 33px; color: var(--vscode-descriptionForeground); font-weight: 600; }
+.pi-chat-tool-diff { max-height: 320px; overflow: auto; margin: 0 8px 5px 33px; border: 1px solid var(--vscode-panel-border); border-radius: 8px; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); }
+.pi-chat-tool-diff:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.pi-chat-tool-diff table { min-width: 100%; border-collapse: collapse; font-family: var(--monaco-monospace-font); font-size: 11px; line-height: 1.65; }
+.pi-chat-tool-diff td { padding: 1px 6px; white-space: pre; tab-size: 4; }
+.pi-chat-tool-diff .pi-chat-diff-number, .pi-chat-tool-diff .pi-chat-diff-marker { width: 1%; text-align: right; user-select: none; }
+.pi-chat-diff-number { color: var(--vscode-editorLineNumber-foreground); font-variant-numeric: tabular-nums; }
+.pi-chat-diff-added { background: var(--vscode-diffEditor-insertedLineBackground, var(--vscode-diffEditor-insertedTextBackground)); }
+.pi-chat-diff-removed { background: var(--vscode-diffEditor-removedLineBackground, var(--vscode-diffEditor-removedTextBackground)); }
+.pi-chat-diff-added .pi-chat-diff-marker { color: var(--vscode-editorGutter-addedBackground); }
+.pi-chat-diff-removed .pi-chat-diff-marker { color: var(--vscode-editorGutter-deletedBackground); }
+.pi-chat-diff-hunk { background: var(--vscode-editorWidget-background); color: var(--vscode-textLink-foreground); }
+.pi-chat-diff-note { color: var(--vscode-descriptionForeground); }
 .pi-chat-activity-output { max-height: 240px; overflow: auto; margin: 0 8px 5px 33px; padding: 10px 12px; border: 1px solid var(--vscode-panel-border); border-radius: 8px; background: var(--vscode-editorWidget-background); color: var(--vscode-foreground); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.6; }
 .pi-chat-notice { padding: 4px 9px; color: var(--vscode-descriptionForeground); font-size: 12px; }
 .pi-chat-notice.pi-chat-warning { color: var(--vscode-errorForeground); }

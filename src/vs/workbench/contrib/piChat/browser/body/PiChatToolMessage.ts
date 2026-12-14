@@ -7,6 +7,7 @@ import { $, append } from '../../../../../base/browser/dom.js';
 import { localize } from '../../../../../nls.js';
 import { getPiChatSpeakText } from '../../common/piChatSpeakCommand.js';
 import { PiChatMessage } from '../../common/pi-chat-types.js';
+import { renderPiChatToolDiff } from './PiChatToolDiff.js';
 
 const appearance: Record<string, [string, string]> = {
 	read: ['Read', 'book'], bash: ['Command', 'terminal'], edit: ['Edited', 'edit'], write: ['Created', 'new-file'],
@@ -38,7 +39,7 @@ export function renderPiChatTool(turn: HTMLElement, message: Extract<PiChatMessa
 	}
 	if (message.diff) {
 		append(row, $('div.pi-chat-tool-detail-label', {}, localize('piChat.toolChanges', "Changes")));
-		append(row, $('pre.pi-chat-activity-output', {}, message.diff));
+		renderPiChatToolDiff(row, message.diff);
 	}
 	if (spoken === undefined && (command || (message.diff && message.output))) {
 		append(row, $('div.pi-chat-tool-detail-label', {}, localize('piChat.toolOutput', "Output")));
