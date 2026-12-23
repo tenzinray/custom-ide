@@ -24,6 +24,7 @@ import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
 import { CuratedMedia, curatedMediaFilePath, folderMediaLimit } from '../common/curatedMedia.js';
 import { FolderMediaKind, FolderMediaListing, FolderMediaScan } from '../common/folderMediaScan.js';
 import { AUDIO_PREVIEW_EDITOR_ID, FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, IMAGE_PREVIEW_EDITOR_ID } from '../common/mediaPreview.js';
+import { FolderMediaDecisionsService } from './folderMediaDecisionsService.js';
 import { setFolderMediaPositionDrag } from './folderMediaPositionDrag.js';
 import { folderMediaHtml } from './folderMediaWebview.js';
 
@@ -41,6 +42,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 		private currentFolder: URI,
 		readonly kind: FolderMediaKind,
 		readonly curated: CuratedMedia | undefined,
+		readonly reviewRepo: URI | undefined,
 		@IWebviewService webviews: IWebviewService,
 		@IThemeService themes: IThemeService,
 		@IFileService private readonly fileService: IFileService,
@@ -58,10 +60,28 @@ export class FolderMediaEditorInput extends WebviewInput {
 			extension: undefined,
 		});
 		super({ viewType, name, providedId: undefined, iconPath: undefined }, webview, themes);
+		const decisions = reviewRepo && curated?.actions?.length ? new FolderMediaDecisionsService(fileService, reviewRepo, curated) : undefined;
+		const postDecisions = async (operation: ReturnType<FolderMediaDecisionsService['load']>, saving: boolean) => {
+			try {
+				const entries = await operation;
+				if (!this.isDisposed()) {
+					void webview.postMessage({ type: 'decisions', entries: entries ?? [], path: entries ? decisions?.resource.fsPath : undefined });
+				}
+			} catch {
+				if (!this.isDisposed()) {
+					void webview.postMessage({ type: 'decisions-error', message: saving ? localize('folderMedia.saveDecisionError', "Could not save the media decision.") : localize('folderMedia.loadDecisionsError', "Could not read the media decisions.") });
+				}
+			}
+		};
 		this._register(webview.onMessage(({ message }) => {
 			if (message?.type === 'ready') {
 				if (!this.cancellation.value) { void this.reset(curatedFiles); }
 				else { this.postPage(0, true); }
+				if (decisions) { void postDecisions(decisions.load(), false); }
+			} else if (message?.type === 'decision' && decisions && this.getDisplayedFile(message.index) && typeof message.response === 'string') {
+				void postDecisions(decisions.save(message.index, message.response), true);
+			} else if (message?.type === 'open-decisions' && decisions) {
+				void this.editors.openEditor({ resource: decisions.resource, options: { pinned: true } });
 			} else if (message?.type === 'more') {
 				void this.loadPage();
 			} else if (message?.type === 'folder' && !curated && typeof message.path === 'string') {
@@ -83,7 +103,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 				}
 			}
 		}));
-		webview.setHtml(folderMediaHtml(kind, name, curated));
+		webview.setHtml(folderMediaHtml(kind, name, curated, !!decisions));
 	}
 
 	override get typeId(): string { return FolderMediaEditorInput.typeId; }

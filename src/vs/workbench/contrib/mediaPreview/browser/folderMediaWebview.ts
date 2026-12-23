@@ -13,9 +13,10 @@ import { FolderMediaKind } from '../common/folderMediaScan.js';
 import { folderMediaAudioScript } from './folderMediaAudioScript.js';
 import { folderMediaWaveformScript } from './folderMediaWaveformScript.js';
 
-export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: CuratedMedia): string {
+export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: CuratedMedia, showDecisions = false): string {
 	const nonce = generateUuid();
 	const searchLabel = escape(kind === 'image' ? localize('folderMedia.searchImages', "Search Images") : localize('folderMedia.searchAudio', "Search Audio"));
+	const actions = JSON.stringify(showDecisions ? curated?.actions ?? [] : []).replace(/</g, '\\u003c');
 	const labels = JSON.stringify({
 		play: localize('folderMedia.play', "Play"),
 		pause: localize('folderMedia.pause', "Pause"),
@@ -37,6 +38,16 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	[hidden] { display: none !important; }
 	body { margin: 0; padding: 24px; color: var(--vscode-editor-foreground); font: var(--vscode-font-size) var(--vscode-font-family); }
 	header { margin-bottom: 16px; }
+	.decisions-bar { display: flex; justify-content: flex-end; min-width: 0; }
+	#decisions-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: none; color: var(--vscode-textLink-foreground); cursor: pointer; font: inherit; font-size: .8em; }
+	#decisions-path:hover { text-decoration: underline; }
+	#decision-error { margin: 4px 0; color: var(--vscode-errorForeground); }
+	#decision-error:empty { display: none; }
+	.media-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+	.media-action { font: inherit; font-size: .9em; cursor: pointer; padding: 4px 8px; border-radius: var(--vscode-cornerRadius-small, 4px); border: 1px solid transparent; }
+	.media-action[aria-pressed="false"] { opacity: .78; }
+	.media-action:hover, .media-action[aria-pressed="true"] { opacity: 1; }
+	.media-action[aria-pressed="true"] { border-color: currentColor; box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
 	.curated-title { margin: 0 0 8px; font-size: 1.3em; overflow-wrap: anywhere; }
 	.curated-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); }
 	#folder-path, #media-search { box-sizing: border-box; width: 100%; padding: 7px 10px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); }
@@ -97,6 +108,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 </head>
 <body>
 <header>
+	${showDecisions ? '<div class="decisions-bar"><button id="decisions-path" type="button" hidden></button></div><p id="decision-error" role="alert"></p>' : ''}
 	${curated ? `
 	<h1 class="curated-title">${escape(curated.title || title)}</h1>
 	${curated.text ? `<p class="curated-notes">${escape(curated.text)}</p>` : ''}` : `
@@ -114,6 +126,17 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 <script nonce="${nonce}">
 	const vscode = acquireVsCodeApi();
 	const labels = ${labels};
+	const actions = ${actions};
+	let decisions = new Map();
+	const rowActions = new Map();
+	const decisionsPath = document.querySelector('#decisions-path');
+	const decisionError = document.querySelector('#decision-error');
+	decisionsPath?.addEventListener('click', () => vscode.postMessage({ type: 'open-decisions' }));
+	const updateActions = index => {
+		for (const [value, button] of rowActions.get(index) ?? []) {
+			button.setAttribute('aria-pressed', String(decisions.get(index) === value));
+		}
+	};
 	const isImage = ${kind === 'image'};
 	const files = document.querySelector('#files');
 	const status = document.querySelector('#status');
@@ -199,15 +222,44 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		row.append(open);
 		if (file.text) { row.append(make('span', 'item-note', file.text)); }
 		if (!isImage) { addAudioTrack(row, file); }
+		if (actions.length) {
+			const controls = make('div', 'media-actions');
+			const buttons = new Map();
+			rowActions.set(file.index, buttons);
+			for (const action of actions) {
+				const button = make('button', 'media-action', action.label);
+				button.type = 'button';
+				button.style.backgroundColor = action.color;
+				const channels = [1, 3, 5].map(start => parseInt(action.color.slice(start, start + 2), 16) / 255);
+				const [r, g, b] = channels.map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+				button.style.color = .2126 * r + .7152 * g + .0722 * b > .179 ? '#000' : '#fff';
+				button.addEventListener('click', () => vscode.postMessage({ type: 'decision', index: file.index, response: action.value }));
+				buttons.set(action.value, button);
+				controls.append(button);
+			}
+			updateActions(file.index);
+			row.append(controls);
+		}
 		files.append(row);
 	};
 
 	window.addEventListener('message', ({ data }) => {
 		if (data?.type === 'folder-error' && folderError) { folderError.textContent = data.message; return; }
+		if (data?.type === 'decisions' && decisionsPath) {
+			decisions = new Map(data.entries.map(entry => [entry.index, entry.response]));
+			for (const index of rowActions.keys()) { updateActions(index); }
+			decisionsPath.hidden = !data.path;
+			decisionsPath.textContent = data.path ?? '';
+			decisionsPath.title = data.path ?? '';
+			decisionError.textContent = '';
+			return;
+		}
+		if (data?.type === 'decisions-error' && decisionError) { decisionError.textContent = data.message; return; }
 		if (data?.type !== 'page') { return; }
 		if (data.reset) {
 			if (!isImage) { resetAudioRows(); }
 			files.replaceChildren();
+			rowActions.clear();
 			if (folder) { folder.value = data.folder; folderError.textContent = ''; }
 		}
 		for (const file of data.files) { addFile(file); }

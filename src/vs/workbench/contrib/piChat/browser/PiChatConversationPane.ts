@@ -352,7 +352,7 @@ export class PiChatConversationPane extends Disposable {
 					this.speakPlayback.connect(element, disposables);
 					decoratePiChatPermissionLinks(element, text => this.footerControls.value?.restore(text), disposables);
 					return decoratePiChatFileLinks(element, repoPath, this.fileLinks, this.hover, disposables);
-				}, this.workingStatus.element, table => openPiChatTableEditor(this.webviews, table), media => { void this.commands.executeCommand(openCuratedMediaCommand, media); });
+				}, this.workingStatus.element, table => openPiChatTableEditor(this.webviews, table), media => { void this.commands.executeCommand(openCuratedMediaCommand, media, URI.file(repoPath)); });
 				this.bodyScroll.observeContent(this.transcript.value.element);
 			}
 			this.transcript.value.update(this.history.messages, this.messageCount, this.queued);

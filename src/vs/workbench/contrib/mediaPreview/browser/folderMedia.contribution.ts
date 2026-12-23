@@ -26,28 +26,28 @@ class FolderMediaEditorInputSerializer implements IEditorSerializer {
 	canSerialize(): boolean { return true; }
 
 	serialize(input: FolderMediaEditorInput): string {
-		return JSON.stringify({ folder: input.folder.toJSON(), kind: input.kind, curated: input.curated });
+		return JSON.stringify({ folder: input.folder.toJSON(), kind: input.kind, curated: input.curated, reviewRepo: input.reviewRepo?.toJSON() });
 	}
 
 	deserialize(instantiationService: IInstantiationService, serializedEditor: string): FolderMediaEditorInput | undefined {
-		const data: { folder?: UriComponents; kind?: FolderMediaKind; curated?: unknown } = JSON.parse(serializedEditor);
+		const data: { folder?: UriComponents; kind?: FolderMediaKind; curated?: unknown; reviewRepo?: UriComponents } = JSON.parse(serializedEditor);
 		if (data.curated !== undefined) {
 			const curated = validateCuratedMedia(data.curated);
-			return curated ? instantiationService.createInstance(FolderMediaEditorInput, dirname(URI.file(curatedMediaFilePath(curated.files[0]))), curated.kind, curated) : undefined;
+			return curated ? instantiationService.createInstance(FolderMediaEditorInput, dirname(URI.file(curatedMediaFilePath(curated.files[0]))), curated.kind, curated, data.reviewRepo?.scheme === 'file' ? URI.revive(data.reviewRepo) : undefined) : undefined;
 		}
 		if (!data.folder?.scheme || (data.kind !== 'image' && data.kind !== 'audio')) { return undefined; }
-		return instantiationService.createInstance(FolderMediaEditorInput, URI.revive(data.folder), data.kind, undefined);
+		return instantiationService.createInstance(FolderMediaEditorInput, URI.revive(data.folder), data.kind, undefined, undefined);
 	}
 }
 
 Registry.as<IEditorFactoryRegistry>(EditorExtensions.EditorFactory).registerEditorSerializer(FolderMediaEditorInput.typeId, FolderMediaEditorInputSerializer);
 
-CommandsRegistry.registerCommand(openCuratedMediaCommand, async (accessor, data: unknown) => {
+CommandsRegistry.registerCommand(openCuratedMediaCommand, async (accessor, data: unknown, repo?: URI) => {
 	const curated = validateCuratedMedia(data);
 	if (!curated) { return; }
 	const instantiation = accessor.get(IInstantiationService);
 	const editors = accessor.get(IEditorService);
-	const input = instantiation.createInstance(FolderMediaEditorInput, dirname(URI.file(curatedMediaFilePath(curated.files[0]))), curated.kind, curated);
+	const input = instantiation.createInstance(FolderMediaEditorInput, dirname(URI.file(curatedMediaFilePath(curated.files[0]))), curated.kind, curated, URI.isUri(repo) && repo.scheme === 'file' ? repo : undefined);
 	await editors.openEditor(input, { pinned: true });
 });
 
@@ -72,7 +72,7 @@ function registerFolderMediaAction(kind: FolderMediaKind, title: ReturnType<type
 			const target = URI.isUri(folder) ? folder : workspace.folders.length === 1 ? workspace.folders[0].uri : undefined;
 			if (!target) { return; }
 			const input = editors.editors.find(editor => editor instanceof FolderMediaEditorInput && editor.isFor(target, kind))
-				?? instantiation.createInstance(FolderMediaEditorInput, target, kind, undefined);
+				?? instantiation.createInstance(FolderMediaEditorInput, target, kind, undefined, undefined);
 			await editors.openEditor(input, { pinned: true, revealIfOpened: true });
 		}
 	});
