@@ -128,6 +128,7 @@ export class MenuId {
 	static readonly EditorRenderWhitespaceSubmenu = new MenuId('EditorRenderWhitespaceSubmenu');
 	static readonly EditorSplitMoveSubmenu = new MenuId('EditorSplitMoveSubmenu');
 	static readonly ExplorerContext = new MenuId('ExplorerContext');
+	static readonly ExplorerContextTop = new MenuId('ExplorerContextTop');
 	static readonly ExplorerContextShare = new MenuId('ExplorerContextShare');
 	static readonly ExtensionContext = new MenuId('ExtensionContext');
 	static readonly ExtensionEditorContextMenu = new MenuId('ExtensionEditorContextMenu');

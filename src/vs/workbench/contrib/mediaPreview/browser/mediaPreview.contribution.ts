@@ -27,6 +27,7 @@ import { ImagePreviewEditorInput } from './imagePreviewEditorInput.js';
 import { CopyImageAction, registerImageViewerCopyCommand, ReopenImageAsPreviewAction, ReopenImageAsTextAction, SelectImageZoomLevelAction, ZoomInImageAction, ZoomOutImageAction } from './mediaPreviewActions.js';
 import { isMediaPlayerKind, MediaPlayerEditorInput, MediaPlayerKind } from './mediaPlayerEditorInput.js';
 import { MediaPreviewStatusBarContribution } from './mediaPreviewStatusBar.js';
+import './folderMedia.contribution.js';
 
 // --- Configuration ---
 

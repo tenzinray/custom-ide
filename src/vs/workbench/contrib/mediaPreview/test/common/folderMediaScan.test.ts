@@ -1,0 +1,56 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'assert';
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
+import { URI } from '../../../../../base/common/uri.js';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
+import { FileType, IFileSystemProvider } from '../../../../../platform/files/common/files.js';
+import { FolderMediaScan } from '../../common/folderMediaScan.js';
+
+suite('Folder Media Scan', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('paginates nested media, includes ignored folders, and skips dependencies and links', async () => {
+		const visited: string[] = [];
+		const folders = new Map<string, [string, FileType][]>([
+			['/repo', [['.git', FileType.Directory], ['.gitignore', FileType.File], ['generated', FileType.Directory], ['node_modules', FileType.Directory], ['link', FileType.Directory | FileType.SymbolicLink], ['root.png', FileType.File]]],
+			['/repo/generated', [['track.WAV', FileType.File], ['img.PNG', FileType.File]]],
+		]);
+		const provider: Pick<IFileSystemProvider, 'readdir'> = {
+			async readdir(folder) {
+				visited.push(folder.path);
+				return folders.get(folder.path)!;
+			},
+		};
+		const root = URI.file('/repo');
+		const images = new FolderMediaScan(root, 'image', provider, CancellationToken.None);
+		const first = await images.nextPage(1);
+		const second = await images.nextPage();
+		const audio = await new FolderMediaScan(root, 'audio', provider, CancellationToken.None).nextPage();
+		assert.deepStrictEqual({
+			first: first.files.map(file => file.path), more: !first.done,
+			second: second.files.map(file => file.path), done: second.done,
+			audio: audio.files.map(file => file.path), visited,
+		}, {
+			first: ['/repo/generated/img.PNG'], more: true,
+			second: ['/repo/root.png'], done: true,
+			audio: ['/repo/generated/track.WAV'], visited: ['/repo', '/repo/generated', '/repo', '/repo/generated'],
+		});
+	});
+
+	test('yields after a bounded number of directories and resumes on the next page', async () => {
+		const root = URI.file('/repo');
+		const dirs: [string, FileType][] = Array.from({ length: 70 }, (_, index) => [`d${index.toString().padStart(2, '0')}`, FileType.Directory]);
+		const scan = new FolderMediaScan(root, 'audio', {
+			async readdir(folder) {
+				return folder.path === root.path ? dirs : folder.path.endsWith('/d69') ? [['song.mp3', FileType.File]] : [];
+			},
+		}, CancellationToken.None);
+		const first = await scan.nextPage();
+		const second = await scan.nextPage();
+		assert.deepStrictEqual([first.files.length, first.done, second.files.map(file => file.path), second.done], [0, false, ['/repo/d69/song.mp3'], true]);
+	});
+});

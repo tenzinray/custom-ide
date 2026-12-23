@@ -30,7 +30,8 @@ import { ExplorerDelegate, ExplorerDataSource, FilesRenderer, ICompressedNavigat
 import { IThemeService, IFileIconTheme } from '../../../../../platform/theme/common/themeService.js';
 import { IWorkbenchThemeService } from '../../../../services/themes/common/workbenchThemeService.js';
 import { ITreeContextMenuEvent, TreeVisibility } from '../../../../../base/browser/ui/tree/tree.js';
-import { MenuId, Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, Action2, IMenuService, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { ExplorerItem, NewExplorerItem } from '../../common/explorerModel.js';
 import { ResourceLabels } from '../../../../browser/labels.js';
@@ -218,6 +219,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 	constructor(
 		options: IExplorerViewPaneOptions,
 		@IContextMenuService contextMenuService: IContextMenuService,
+		@IMenuService private readonly menuService: IMenuService,
 		@IViewDescriptorService viewDescriptorService: IViewDescriptorService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IWorkspaceContextService private readonly contextService: IWorkspaceContextService,
@@ -775,9 +777,11 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 			arg = roots.length === 1 ? roots[0].resource : {};
 		}
 
+		const menuActionOptions = { arg, shouldForwardArgs: true };
 		this.contextMenuService.showContextMenu({
 			menuId: MenuId.ExplorerContext,
-			menuActionOptions: { arg, shouldForwardArgs: true },
+			menuActionOptions,
+			getActions: () => getFlatContextMenuActions(this.menuService.getMenuActions(MenuId.ExplorerContextTop, this.tree.contextKeyService, menuActionOptions)),
 			contextKeyService: this.tree.contextKeyService,
 			getAnchor: () => anchor,
 			onHide: (wasCancelled?: boolean) => {

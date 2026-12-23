@@ -1,0 +1,64 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { URI, UriComponents } from '../../../../base/common/uri.js';
+import { localize2 } from '../../../../nls.js';
+import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { Registry } from '../../../../platform/registry/common/platform.js';
+import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { ResourceContextKey, WorkspaceFolderCountContext } from '../../../common/contextkeys.js';
+import { EditorExtensions, IEditorFactoryRegistry, IEditorSerializer } from '../../../common/editor.js';
+import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { ExplorerFolderContext, VIEW_ID } from '../../files/common/files.js';
+import { FolderMediaKind } from '../common/folderMediaScan.js';
+import { FolderMediaEditorInput } from './folderMediaEditorInput.js';
+
+class FolderMediaEditorInputSerializer implements IEditorSerializer {
+	canSerialize(): boolean { return true; }
+
+	serialize(input: FolderMediaEditorInput): string {
+		return JSON.stringify({ folder: input.folder.toJSON(), kind: input.kind });
+	}
+
+	deserialize(instantiationService: IInstantiationService, serializedEditor: string): FolderMediaEditorInput | undefined {
+		const data: { folder?: UriComponents; kind?: FolderMediaKind } = JSON.parse(serializedEditor);
+		if (!data.folder?.scheme || (data.kind !== 'image' && data.kind !== 'audio')) { return undefined; }
+		return instantiationService.createInstance(FolderMediaEditorInput, URI.revive(data.folder), data.kind);
+	}
+}
+
+Registry.as<IEditorFactoryRegistry>(EditorExtensions.EditorFactory).registerEditorSerializer(FolderMediaEditorInput.typeId, FolderMediaEditorInputSerializer);
+
+function registerFolderMediaAction(kind: FolderMediaKind, title: ReturnType<typeof localize2>, order: number): void {
+	registerAction2(class extends Action2 {
+		constructor() {
+			super({
+				id: `workbench.files.action.seeAllFolderMedia.${kind}`,
+				title,
+				menu: [
+					{ id: MenuId.ExplorerContextTop, group: 'media', order, when: ContextKeyExpr.and(ExplorerFolderContext, ResourceContextKey.IsFileSystemResource) },
+					// The root is a view header rather than a tree row in a single-folder window.
+					{ id: MenuId.ViewTitleContext, group: '0_media', order, when: ContextKeyExpr.and(ContextKeyExpr.equals('view', VIEW_ID), WorkspaceFolderCountContext.isEqualTo(1)) },
+				],
+			});
+		}
+
+		override async run(accessor: ServicesAccessor, folder?: URI): Promise<void> {
+			const instantiation = accessor.get(IInstantiationService);
+			const editors = accessor.get(IEditorService);
+			const workspace = accessor.get(IWorkspaceContextService).getWorkspace();
+			const target = URI.isUri(folder) ? folder : workspace.folders.length === 1 ? workspace.folders[0].uri : undefined;
+			if (!target) { return; }
+			const input = editors.editors.find(editor => editor instanceof FolderMediaEditorInput && editor.isFor(target, kind))
+				?? instantiation.createInstance(FolderMediaEditorInput, target, kind);
+			await editors.openEditor(input, { pinned: true, revealIfOpened: true });
+		}
+	});
+}
+
+registerFolderMediaAction('image', localize2('folderMedia.seeAllImages', "See All Images"), 20);
+registerFolderMediaAction('audio', localize2('folderMedia.seeAllAudios', "See All Audios"), 21);
