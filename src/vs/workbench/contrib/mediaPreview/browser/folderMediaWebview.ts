@@ -15,6 +15,7 @@ import { folderMediaWaveformScript } from './folderMediaWaveformScript.js';
 
 export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: CuratedMedia): string {
 	const nonce = generateUuid();
+	const searchLabel = escape(kind === 'image' ? localize('folderMedia.searchImages', "Search Images") : localize('folderMedia.searchAudio', "Search Audio"));
 	const labels = JSON.stringify({
 		play: localize('folderMedia.play', "Play"),
 		pause: localize('folderMedia.pause', "Pause"),
@@ -38,8 +39,9 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	header { margin-bottom: 16px; }
 	.curated-title { margin: 0 0 8px; font-size: 1.3em; overflow-wrap: anywhere; }
 	.curated-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); }
-	#folder-path { box-sizing: border-box; width: 100%; padding: 7px 10px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); }
-	#folder-path:focus { outline: 1px solid var(--vscode-focusBorder); }
+	#folder-path, #media-search { box-sizing: border-box; width: 100%; padding: 7px 10px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); }
+	#folder-path:focus, #media-search:focus { outline: 1px solid var(--vscode-focusBorder); }
+	#media-search { width: min(180px, 100%); margin-inline-start: auto; }
 	#folder-error { color: var(--vscode-errorForeground); }
 	#folder-error:empty { display: none; }
 	#files { list-style: none; padding: 0; margin: 0; }
@@ -103,9 +105,11 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	<div class="gallery-toolbar">
 		<p id="status" role="status">${escape(localize('folderMedia.scanning', "Scanning folders…"))}</p>
 		${kind === 'image' ? `<label class="grid-size">${escape(localize('folderMedia.imageSize', "Image Size"))}<input id="image-size" type="range" min="100" max="380" step="20" value="200"></label>` : ''}
+		<input id="media-search" type="search" aria-label="${searchLabel}" placeholder="${searchLabel}" spellcheck="false">
 	</div>
 </header>
 <ul id="files" class="${kind}"></ul>
+<p id="no-matches" class="fallback" role="status" hidden>${escape(localize('folderMedia.noSearchMatches', "No matching files in this view."))}</p>
 <footer><button id="more" type="button" hidden></button></footer>
 <script nonce="${nonce}">
 	const vscode = acquireVsCodeApi();
@@ -116,6 +120,21 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	const more = document.querySelector('#more');
 	const folder = document.querySelector('#folder-path');
 	const folderError = document.querySelector('#folder-error');
+	const search = document.querySelector('#media-search');
+	const noMatches = document.querySelector('#no-matches');
+	let query = '';
+	const filterFiles = () => {
+		let found = false;
+		for (const row of files.children) {
+			row.hidden = !row.dataset.searchText.includes(query);
+			found ||= !row.hidden;
+		}
+		noMatches.hidden = !query || found;
+	};
+	search.addEventListener('input', () => {
+		query = search.value.trim().toLowerCase();
+		filterFiles();
+	});
 	const imageSize = document.querySelector('#image-size');
 	if (imageSize) {
 		const savedSize = vscode.getState()?.imageSize;
@@ -154,6 +173,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	const addFile = file => {
 		if (file.index < files.children.length) { return; }
 		const row = make('li');
+		row.dataset.searchText = (file.path + '\\n' + file.resourcePath).toLowerCase();
+		row.hidden = !row.dataset.searchText.includes(query);
 		row.dataset.vscodeContext = JSON.stringify({ folderMediaFileIndex: file.index, folderMediaLocalFile: file.local, preventDefaultContextMenuItems: true });
 		const open = make('button', 'file');
 		open.type = 'button';
@@ -190,6 +211,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 			if (folder) { folder.value = data.folder; folderError.textContent = ''; }
 		}
 		for (const file of data.files) { addFile(file); }
+		if (query) { filterFiles(); }
 		status.textContent = data.status;
 		more.textContent = data.loadLabel;
 		more.hidden = data.done || (data.loading && files.children.length === 0);
