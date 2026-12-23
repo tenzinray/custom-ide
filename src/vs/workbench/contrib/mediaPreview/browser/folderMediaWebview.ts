@@ -16,6 +16,7 @@ import { folderMediaWaveformScript } from './folderMediaWaveformScript.js';
 export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: CuratedMedia, showDecisions = false): string {
 	const nonce = generateUuid();
 	const searchLabel = escape(kind === 'image' ? localize('folderMedia.searchImages', "Search Images") : localize('folderMedia.searchAudio', "Search Audio"));
+	const attachDecisionsLabel = escape(localize('folderMedia.attachDecisions', "Add Decisions File to Pi Chat"));
 	const actions = JSON.stringify(showDecisions ? curated?.actions ?? [] : []).replace(/</g, '\\u003c');
 	const labels = JSON.stringify({
 		play: localize('folderMedia.play', "Play"),
@@ -38,7 +39,10 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	[hidden] { display: none !important; }
 	body { margin: 0; padding: 24px; color: var(--vscode-editor-foreground); font: var(--vscode-font-size) var(--vscode-font-family); }
 	header { margin-bottom: 16px; }
-	.decisions-bar { display: flex; justify-content: flex-end; min-width: 0; }
+	.decisions-bar { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-top: 6px; }
+	#attach-decisions { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--vscode-cornerRadius-small, 4px); background: none; color: var(--vscode-icon-foreground); cursor: pointer; }
+	#attach-decisions:hover { background: var(--vscode-toolbar-hoverBackground); }
+	#attach-decisions:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 	#decisions-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: none; color: var(--vscode-textLink-foreground); cursor: pointer; font: inherit; font-size: .8em; }
 	#decisions-path:hover { text-decoration: underline; }
 	#decision-error { margin: 4px 0; color: var(--vscode-errorForeground); }
@@ -108,7 +112,6 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 </head>
 <body>
 <header>
-	${showDecisions ? '<div class="decisions-bar"><button id="decisions-path" type="button" hidden></button></div><p id="decision-error" role="alert"></p>' : ''}
 	${curated ? `
 	<h1 class="curated-title">${escape(curated.title || title)}</h1>
 	${curated.text ? `<p class="curated-notes">${escape(curated.text)}</p>` : ''}` : `
@@ -119,6 +122,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		${kind === 'image' ? `<label class="grid-size">${escape(localize('folderMedia.imageSize', "Image Size"))}<input id="image-size" type="range" min="100" max="380" step="20" value="200"></label>` : ''}
 		<input id="media-search" type="search" aria-label="${searchLabel}" placeholder="${searchLabel}" spellcheck="false">
 	</div>
+	${showDecisions ? `<div class="decisions-bar" hidden><button id="decisions-path" type="button"></button><button id="attach-decisions" type="button" title="${attachDecisionsLabel}" aria-labelledby="attach-decisions-label"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5h11v8h-7l-4 3zM8 4.5v4m-2-2h4"/></svg></button><span id="attach-decisions-label" hidden>${attachDecisionsLabel}</span></div><p id="decision-error" role="alert"></p>` : ''}
 </header>
 <ul id="files" class="${kind}"></ul>
 <p id="no-matches" class="fallback" role="status" hidden>${escape(localize('folderMedia.noSearchMatches', "No matching files in this view."))}</p>
@@ -132,6 +136,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	const decisionsPath = document.querySelector('#decisions-path');
 	const decisionError = document.querySelector('#decision-error');
 	decisionsPath?.addEventListener('click', () => vscode.postMessage({ type: 'open-decisions' }));
+	document.querySelector('#attach-decisions')?.addEventListener('click', () => vscode.postMessage({ type: 'attach-decisions' }));
 	const updateActions = index => {
 		for (const [value, button] of rowActions.get(index) ?? []) {
 			button.setAttribute('aria-pressed', String(decisions.get(index) === value));
@@ -248,7 +253,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		if (data?.type === 'decisions' && decisionsPath) {
 			decisions = new Map(data.entries.map(entry => [entry.index, entry.response]));
 			for (const index of rowActions.keys()) { updateActions(index); }
-			decisionsPath.hidden = !data.path;
+			decisionsPath.parentElement.hidden = !data.path;
 			decisionsPath.textContent = data.path ?? '';
 			decisionsPath.title = data.path ?? '';
 			decisionError.textContent = '';
