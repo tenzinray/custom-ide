@@ -78,26 +78,36 @@ button:hover, button[aria-pressed=true] { background: var(--vscode-toolbar-hover
 button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 nav button { padding: 6px 10px; }
 nav button[aria-pressed=true] { color: var(--vscode-textLink-foreground); }
+section:not([hidden]) ~ section { margin-top: 24px; }
+h2 { margin: 0 0 8px; font-size: 1.15em; }
 ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 12px; }
-ul.list { grid-template-columns: 1fr; gap: 4px; }
+.list ul { grid-template-columns: 1fr; gap: 4px; }
 li button { width: 100%; padding: 6px; display: grid; gap: 8px; text-align: start; overflow-wrap: anywhere; }
 .cover { position: relative; display: grid; place-items: center; aspect-ratio: 1; background: var(--vscode-sideBar-background); border-radius: inherit; overflow: hidden; }
 .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .list li button { grid-template-columns: 48px 1fr; align-items: center; gap: 12px; }
 .placeholder, #empty { color: var(--vscode-descriptionForeground); }
 [hidden] { display: none !important; }
-</style></head><body><header><nav id="categories"></nav><nav id="layouts"></nav></header><ul></ul><p id="empty" hidden></p>
+</style></head><body><header><nav id="categories"></nav><nav id="layouts"></nav></header><main></main><p id="empty" hidden></p>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 const { labels, categories, entries } = ${data};
 const saved = vscode.getState();
 let category = categories.includes(saved?.category) ? saved.category : 'all';
 let layout = saved?.layout === 'list' ? 'list' : 'grid';
-const list = document.querySelector('ul');
+const main = document.querySelector('main');
 const empty = document.querySelector('#empty');
 empty.textContent = labels.empty;
 const make = (tag, text) => { const el = document.createElement(tag); if (text) { el.textContent = text; } return el; };
-const rows = entries.map((entry, index) => {
+const sections = new Map(categories.slice(1).map(key => {
+  const section = make('section');
+  const heading = make('h2', labels[key]);
+  const list = make('ul');
+  section.append(heading, list);
+  main.append(section);
+  return [key, { section, heading, list }];
+}));
+entries.forEach((entry, index) => {
   const row = make('li');
   const button = make('button');
   button.type = 'button';
@@ -111,7 +121,7 @@ const rows = entries.map((entry, index) => {
   } else { placeholder(); }
   button.append(cover, make('span', entry.name));
   button.addEventListener('click', () => vscode.postMessage({ type: 'open', index }));
-  row.append(button); list.append(row); return row;
+  row.append(button); sections.get(entry.category).list.append(row);
 });
 const controls = (id, groupLabel, keys, select) => {
   const nav = document.getElementById(id);
@@ -127,10 +137,14 @@ const layouts = controls('layouts', labels.layout, ['grid', 'list'], key => { la
 function update() {
   for (const [key, button] of filters) { button.setAttribute('aria-pressed', String(category === key)); }
   for (const [key, button] of layouts) { button.setAttribute('aria-pressed', String(layout === key)); }
-  list.classList.toggle('list', layout === 'list');
-  let count = 0;
-  rows.forEach((row, index) => { row.hidden = category !== 'all' && entries[index].category !== category; if (!row.hidden) { count++; } });
-  empty.hidden = count !== 0;
+  main.classList.toggle('list', layout === 'list');
+  let hasEntries = false;
+  for (const [key, { section, heading, list }] of sections) {
+    section.hidden = !list.childElementCount || (category !== 'all' && category !== key);
+    heading.hidden = category !== 'all';
+    hasEntries ||= !section.hidden;
+  }
+  empty.hidden = hasEntries;
 }
 update();
 </script></body></html>`;
