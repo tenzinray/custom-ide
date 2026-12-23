@@ -19,6 +19,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		play: localize('folderMedia.play', "Play"),
 		pause: localize('folderMedia.pause', "Pause"),
 		seek: localize('folderMedia.seek', "Seek"),
+		resetCue: localize('folderMedia.resetCue', "Return to Start Position"),
 		waveformTooLarge: localize('folderMedia.waveformTooLarge', "File exceeds the waveform preview limit."),
 		waveformUnavailable: localize('folderMedia.noWaveform', "Waveform unavailable"),
 		imageUnavailable: localize('folderMedia.noImage', "Image preview unavailable"),
@@ -67,7 +68,12 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	.track-toggle:hover { background: var(--vscode-button-secondaryHoverBackground); }
 	.track-toggle:disabled { opacity: .5; cursor: default; }
 	.track-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
-	.track-clock { min-width: 16ch; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--vscode-descriptionForeground); }
+	.track-timing { display: flex; align-items: center; gap: 4px; }
+	.track-clock { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--vscode-descriptionForeground); }
+	.track-reset { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--vscode-cornerRadius-small, 4px); background: transparent; color: var(--vscode-descriptionForeground); font-size: 16px; cursor: pointer; }
+	.track-reset:hover:enabled { background: var(--vscode-toolbar-hoverBackground); color: var(--vscode-editor-foreground); }
+	.track-reset:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+	.track-reset:disabled { opacity: .5; cursor: default; }
 	.track-clock[draggable] { cursor: grab; user-select: none; }
 	.track-hint { margin-left: 42px; font-size: .8em; }
 	.track-hint.is-warning { color: var(--vscode-editorWarning-foreground); }

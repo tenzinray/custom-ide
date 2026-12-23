@@ -105,6 +105,13 @@ export const folderMediaAudioScript = String.raw`
 		clock.draggable = true;
 		clock.addEventListener('dragstart', event => dragFile(event, file, timeLabel(seekPending ?? player.currentTime, true)));
 		const duration = () => Number.isFinite(player.duration) && player.duration > 0 ? player.duration : waveformDuration;
+		const reset = file.startAt === undefined ? undefined : make('button', 'track-reset', '↶');
+		if (reset) {
+			reset.type = 'button';
+			reset.title = labels.resetCue;
+			reset.setAttribute('aria-label', labels.resetCue);
+			reset.addEventListener('click', () => seekTo(file.startAt, true));
+		}
 		const paintPosition = (position, total) => {
 			const progress = total ? Math.min(1, position / total) : 0;
 			if (position !== lastPosition || total !== lastTotal) {
@@ -129,6 +136,7 @@ export const folderMediaAudioScript = String.raw`
 			const progress = paintPosition(seekPending ?? player.currentTime, total);
 			seek.value = Math.round(progress * 1000);
 			seek.disabled = unavailable || !total;
+			if (reset) { reset.disabled = unavailable || (total !== undefined && file.startAt >= total); }
 			durationLabel.textContent = total ? timeLabel(total) : '–:––';
 			seek.setAttribute('aria-valuetext', clock.textContent);
 			const paused = player.paused && !playRequested;
@@ -160,14 +168,16 @@ export const folderMediaAudioScript = String.raw`
 			catch (error) { if (error.name !== 'AbortError') { playbackFailed(); } }
 			finally { playRequested = false; update(); }
 		});
+		const seekTo = (position, isCue = false) => {
+			if (player.readyState) {
+				seekPending = undefined;
+				player.currentTime = position;
+			} else { seekPending = position; initialCue = isCue; player.preload = 'metadata'; }
+			update();
+		};
 		seek.addEventListener('input', () => {
 			const total = duration();
-			if (!total) { return; }
-			const position = Number(seek.value) / 1000 * total;
-			initialCue = false;
-			if (player.readyState) { player.currentTime = position; }
-			else { seekPending = position; player.preload = 'metadata'; }
-			update();
+			if (total) { seekTo(Number(seek.value) / 1000 * total); }
 		});
 		player.addEventListener('loadedmetadata', () => {
 			if (seekPending !== undefined) {
@@ -192,7 +202,10 @@ export const folderMediaAudioScript = String.raw`
 		for (const type of ['timeupdate', 'durationchange', 'seeking', 'seeked', 'play', 'pause', 'ended']) { player.addEventListener(type, update); }
 		player.addEventListener('error', playbackFailed, { once: true });
 		waveform.append(played, playhead, seek);
-		controls.append(toggle, waveform, clock);
+		const timing = make('div', 'track-timing');
+		timing.append(clock);
+		if (reset) { timing.append(reset); }
+		controls.append(toggle, waveform, timing);
 		row.append(controls, hint, player);
 		tracks.set(controls, {
 			file, player,
