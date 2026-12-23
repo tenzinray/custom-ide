@@ -28,6 +28,7 @@ import { CopyImageAction, registerImageViewerCopyCommand, ReopenImageAsPreviewAc
 import { isMediaPlayerKind, MediaPlayerEditorInput, MediaPlayerKind } from './mediaPlayerEditorInput.js';
 import { MediaPreviewStatusBarContribution } from './mediaPreviewStatusBar.js';
 import './folderMedia.contribution.js';
+import './meditationGallery.contribution.js';
 
 // --- Configuration ---
 

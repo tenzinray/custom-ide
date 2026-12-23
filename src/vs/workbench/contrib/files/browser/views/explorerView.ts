@@ -20,6 +20,8 @@ import { IInstantiationService, ServicesAccessor } from '../../../../../platform
 import { IProgressService, ProgressLocation } from '../../../../../platform/progress/common/progress.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService, IContextKey, ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
+import { IPathService } from '../../../../../platform/path/common/pathService.js';
+import { isMeditationGalleryRepo, meditationGalleryContext } from '../../../mediaPreview/common/meditationGallery.js';
 import { ResourceContextKey, WorkbenchStateContext } from '../../../../common/contextkeys.js';
 import { WorkbenchCompressibleAsyncDataTree } from '../../../../../platform/list/browser/listService.js';
 import { DelayedDragHandler } from '../../../../../base/browser/dnd.js';
@@ -242,10 +244,18 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		@ICommandService protected readonly commandService: ICommandService,
 		@IOpenerService openerService: IOpenerService,
 		@IAccessibilityService private readonly accessibilityService: IAccessibilityService,
-		@IEnvironmentService private readonly environmentService: IEnvironmentService
+		@IEnvironmentService private readonly environmentService: IEnvironmentService,
+		@IPathService pathService: IPathService
 	) {
 		super(options, keybindingService, contextMenuService, configurationService, contextKeyService, viewDescriptorService, instantiationService, openerService, themeService, hoverService);
 
+		const galleryContext = this.scopedContextKeyService.createKey<boolean>(meditationGalleryContext, false);
+		const updateGalleryContext = () => {
+			const workspace = this.contextService.getWorkspace();
+			galleryContext.set(workspace.folders.length === 1 && isMeditationGalleryRepo(workspace.folders[0].uri, pathService.userHome({ preferLocal: true })));
+		};
+		updateGalleryContext();
+		this._register(this.contextService.onDidChangeWorkspaceFolders(updateGalleryContext));
 		this.delegate = options.delegate;
 		this.resourceContext = instantiationService.createInstance(ResourceContextKey);
 		this._register(this.resourceContext);
