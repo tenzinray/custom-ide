@@ -4,7 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
-import { basename, isEqual, relativePath } from '../../../../base/common/resources.js';
+import { MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Schemas } from '../../../../base/common/network.js';
+import { basename, isEqual, relativePath, resolvePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { FileType, IFileService } from '../../../../platform/files/common/files.js';
@@ -15,54 +17,55 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IOverlayWebview, IWebviewService } from '../../webview/browser/webview.js';
 import { asWebviewUri } from '../../webview/common/webview.js';
 import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
-import { FolderMediaKind, folderMediaLimit, folderMediaPageSize, FolderMediaScan } from '../common/folderMediaScan.js';
+import { FolderMediaKind, folderMediaLimit, FolderMediaListing, FolderMediaScan } from '../common/folderMediaScan.js';
 import { AUDIO_PREVIEW_EDITOR_ID, IMAGE_PREVIEW_EDITOR_ID } from '../common/mediaPreview.js';
 import { folderMediaHtml } from './folderMediaWebview.js';
 
 export class FolderMediaEditorInput extends WebviewInput {
 	static override readonly typeId = 'workbench.input.folderMedia';
-	private readonly cancellation = this._register(new CancellationTokenSource());
-	private readonly files: URI[] = [];
-	private scan: FolderMediaScan | undefined;
+	private readonly cancellation = this._register(new MutableDisposable<CancellationTokenSource>());
+	private listing: FolderMediaListing | undefined;
 	private loading = false;
-	private done = false;
-	private skipped = 0;
 	private failed = false;
-	private ready = false;
+	private changingFolder = false;
+
+	get folder(): URI { return this.currentFolder; }
 
 	constructor(
-		readonly folder: URI,
+		private currentFolder: URI,
 		readonly kind: FolderMediaKind,
 		@IWebviewService webviews: IWebviewService,
 		@IThemeService themes: IThemeService,
 		@IFileService private readonly fileService: IFileService,
 		@IEditorService private readonly editors: IEditorService,
 	) {
-		const name = kind === 'image'
-			? localize('folderMedia.imageTab', "Images: {0}", basename(folder) || folder.path)
-			: localize('folderMedia.audioTab', "Audio: {0}", basename(folder) || folder.path);
+		const name = kind === 'image' ? localize('folderMedia.imageTabName', "Images") : localize('folderMedia.audioTab', "Audio: {0}", basename(currentFolder) || currentFolder.path);
 		const viewType = `${FolderMediaEditorInput.typeId}.${kind}`;
 		const webview: IOverlayWebview = webviews.createWebviewOverlay({
 			providedViewType: viewType,
 			title: name,
 			options: {},
-			contentOptions: { allowScripts: true, localResourceRoots: [folder] },
+			contentOptions: { allowScripts: true, localResourceRoots: [currentFolder] },
 			extension: undefined,
 		});
 		super({ viewType, name, providedId: undefined, iconPath: undefined }, webview, themes);
 		this._register(webview.onMessage(({ message }) => {
 			if (message?.type === 'ready') {
-				this.ready = true;
-				if (!this.scan && !this.loading && !this.done) { void this.loadPage(); }
+				if (!this.cancellation.value) { void this.reset(); }
 				else { this.postPage(0, true); }
-			} else if (message?.type === 'more' && this.ready) {
+			} else if (message?.type === 'more') {
 				void this.loadPage();
-			} else if (message?.type === 'open' && Number.isInteger(message.index) && this.files[message.index]) {
-				const override = this.kind === 'image' ? IMAGE_PREVIEW_EDITOR_ID : AUDIO_PREVIEW_EDITOR_ID;
-				void this.editors.openEditor({ resource: this.files[message.index], options: { override, pinned: true } });
+			} else if (message?.type === 'folder' && typeof message.path === 'string') {
+				void this.changeFolder(message.path);
+			} else if (message?.type === 'open' && Number.isInteger(message.index)) {
+				const file = this.listing?.files[message.index];
+				if (file) {
+					const override = this.kind === 'image' ? IMAGE_PREVIEW_EDITOR_ID : AUDIO_PREVIEW_EDITOR_ID;
+					void this.editors.openEditor({ resource: file, options: { override, pinned: true } });
+				}
 			}
 		}));
-		webview.setHtml(folderMediaHtml(kind, name, folderMediaPageSize[kind]));
+		webview.setHtml(folderMediaHtml(kind, name));
 	}
 
 	override get typeId(): string { return FolderMediaEditorInput.typeId; }
@@ -75,51 +78,89 @@ export class FolderMediaEditorInput extends WebviewInput {
 		return super.matches(other) || (other instanceof FolderMediaEditorInput && this.isFor(other.folder, other.kind));
 	}
 
-	private async loadPage(): Promise<void> {
-		if (this.loading || this.done || this.isDisposed()) { return; }
-		this.loading = true;
-		const start = this.files.length;
-		this.postPage(start);
+	private async changeFolder(path: string): Promise<void> {
+		if (this.changingFolder || this.isDisposed()) { return; }
+		this.changingFolder = true;
 		try {
-			if (!this.scan) {
-				await this.fileService.activateProvider(this.folder.scheme);
-				const provider = this.fileService.getProvider(this.folder.scheme);
-				if (!provider) { throw new Error('File system unavailable'); }
-				const { type } = await provider.stat(this.folder);
-				if (!(type & FileType.Directory) || (type & FileType.SymbolicLink)) { throw new Error('Not a regular directory'); }
-				this.scan = new FolderMediaScan(this.folder, this.kind, provider, this.cancellation.token);
-			}
-			const page = await this.scan.nextPage(Math.min(folderMediaPageSize[this.kind], folderMediaLimit - start));
-			this.files.push(...page.files);
-			this.skipped = page.skipped;
-			this.done = page.done || this.files.length >= folderMediaLimit;
+			if (!path.trim()) { throw new Error('Empty folder path'); }
+			const target = resolvePath(this.folder, path.trim());
+			const stat = await this.fileService.stat(target);
+			if (!stat.isDirectory || stat.isSymbolicLink) { throw new Error('Not a regular directory'); }
+			if (this.isDisposed()) { return; }
+			this.currentFolder = target;
+			this.webview.localResourcesRoot = [target];
+			await this.reset();
 		} catch {
-			this.failed = true;
-			this.done = true;
+			if (!this.isDisposed()) {
+				void this.webview.postMessage({ type: 'folder-error', message: localize('folderMedia.invalidFolder', "Enter a readable folder path.") });
+			}
 		} finally {
-			this.loading = false;
-			this.postPage(start);
+			this.changingFolder = false;
+		}
+	}
+
+	private async reset(): Promise<void> {
+		this.cancellation.value?.cancel();
+		const source = new CancellationTokenSource();
+		this.cancellation.value = source;
+		this.listing = undefined;
+		this.failed = false;
+		this.loading = false;
+		await this.loadPage(true);
+	}
+
+	private async loadPage(reset = false): Promise<void> {
+		const token = this.cancellation.value?.token;
+		if (!token || this.loading || this.failed || this.listing?.done || this.isDisposed()) { return; }
+		this.loading = true;
+		const start = this.listing?.shown ?? 0;
+		const folder = this.folder;
+		this.postPage(start, reset);
+		try {
+			if (!this.listing) {
+				await this.fileService.activateProvider(folder.scheme);
+				const provider = this.fileService.getProvider(folder.scheme);
+				if (!provider) { throw new Error('File system unavailable'); }
+				const { type } = await provider.stat(folder);
+				if (!(type & FileType.Directory) || (type & FileType.SymbolicLink)) { throw new Error('Not a regular directory'); }
+				if (token.isCancellationRequested) { return; }
+				this.listing = new FolderMediaListing(new FolderMediaScan(folder, this.kind, provider, token), this.kind);
+			}
+			await this.listing.loadMore();
+		} catch {
+			if (!token.isCancellationRequested) { this.failed = true; }
+		} finally {
+			if (!token.isCancellationRequested) {
+				this.loading = false;
+				this.postPage(start);
+			}
 		}
 	}
 
 	private postPage(start: number, reset = false): void {
 		if (this.isDisposed()) { return; }
-		let status = '';
-		if (this.loading) { status = localize('folderMedia.scanning', "Scanning folders…"); }
-		else if (this.failed) { status = localize('folderMedia.failed', "Could not read this folder."); }
-		else if (this.files.length >= folderMediaLimit) { status = localize('folderMedia.limit', "Showing the first {0} files. Open a subfolder to see more.", folderMediaLimit); }
-		else if (this.skipped) { status = localize('folderMedia.skipped', "{0} files shown. Some subfolders could not be read.", this.files.length); }
-		else if (this.done && !this.files.length) { status = localize('folderMedia.empty', "No matching media files found."); }
-		else if (this.files.length === 1) { status = localize('folderMedia.oneFile', "1 file shown"); }
-		else { status = localize('folderMedia.count', "{0} files shown", this.files.length); }
+		const listing = this.listing;
+		const shown = listing?.shown ?? 0;
+		const total = listing?.total;
+		let status: string;
+		if (this.failed) { status = localize('folderMedia.failed', "Could not read this folder."); }
+		else if (!shown && this.loading) { status = localize('folderMedia.scanning', "Scanning folders…"); }
+		else if (listing?.limited) { status = localize('folderMedia.limit', "{0} shown (preview limit). Open a subfolder to see more.", folderMediaLimit); }
+		else if (listing?.skipped) { status = localize('folderMedia.skipped', "{0} shown. Some subfolders could not be read.", shown); }
+		else if (!shown && !total && listing?.done) { status = localize('folderMedia.empty', "No matching media files found."); }
+		else if (total !== undefined) { status = localize('folderMedia.countTotal', "{0} of {1} shown", shown, total); }
+		else { status = localize('folderMedia.shownCount', "{0} shown", shown); }
+		const nextCount = listing?.nextCount;
+		const loadLabel = nextCount ? localize('folderMedia.loadMoreCount', "Load {0} More", nextCount) : localize('folderMedia.loadMoreGeneric', "Load More");
 		void this.webview.postMessage({
-			type: 'page', reset, status, loading: this.loading, done: this.done,
-			files: this.files.slice(start).map((file, offset) => ({ index: start + offset, name: basename(file), path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString() })),
+			type: 'page', reset, status, loadLabel, loading: this.loading, done: this.failed || listing?.done === true,
+			folder: reset ? (this.folder.scheme === Schemas.file ? this.folder.fsPath : this.folder.path) : undefined,
+			files: listing?.files.slice(start).map((file, offset) => ({ index: start + offset, name: basename(file), path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString() })) ?? [],
 		});
 	}
 
 	override dispose(): void {
-		this.cancellation.cancel();
+		this.cancellation.value?.cancel();
 		super.dispose();
 	}
 }

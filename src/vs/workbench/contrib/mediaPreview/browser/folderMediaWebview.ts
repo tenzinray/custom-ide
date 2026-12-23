@@ -3,13 +3,14 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { DataTransfers } from '../../../../base/browser/dnd.js';
 import { escape } from '../../../../base/common/strings.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { webviewGenericCspSource } from '../../webview/common/webview.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
 
-export function folderMediaHtml(kind: FolderMediaKind, title: string, pageSize: number): string {
+export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 	const nonce = generateUuid();
 	const labels = JSON.stringify({
 		waveformUnavailable: localize('folderMedia.noWaveform', "Waveform unavailable"),
@@ -26,7 +27,12 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, pageSize: 
 <style nonce="${nonce}">
 	[hidden] { display: none !important; }
 	body { margin: 0; padding: 24px; color: var(--vscode-editor-foreground); font: var(--vscode-font-size) var(--vscode-font-family); }
-	h1 { font-size: 1.4em; margin: 0 0 20px; overflow-wrap: anywhere; }
+	h1 { font-size: 1.4em; margin: 0 0 12px; overflow-wrap: anywhere; }
+	header { margin-bottom: 16px; }
+	#folder-path { box-sizing: border-box; width: 100%; padding: 7px 10px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); }
+	#folder-path:focus { outline: 1px solid var(--vscode-focusBorder); }
+	#folder-error { color: var(--vscode-errorForeground); }
+	#folder-error:empty { display: none; }
 	#files { list-style: none; padding: 0; margin: 0; }
 	#files.image { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 16px; }
 	#files.audio { max-width: 820px; }
@@ -38,8 +44,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, pageSize: 
 	.name, .path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.path, #status, .fallback { color: var(--vscode-descriptionForeground); }
 	.path { margin-top: 2px; font-size: .9em; }
-	.thumbnail { display: grid; place-items: center; aspect-ratio: 4 / 3; margin-bottom: 8px; background: var(--vscode-sideBar-background); border-radius: var(--vscode-cornerRadius-small, 4px); overflow: hidden; }
-	.thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+	.thumbnail { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; margin-bottom: 8px; background: var(--vscode-sideBar-background); border-radius: var(--vscode-cornerRadius-small, 4px); overflow: hidden; }
+	.thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 	.waveform { display: grid; align-items: center; min-height: 40px; margin: 6px 0; color: var(--vscode-textLink-foreground); }
 	canvas { width: 100%; height: 40px; }
 	audio { display: block; max-width: 100%; }
@@ -51,12 +57,12 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, pageSize: 
 </style>
 </head>
 <body>
-<h1>${escape(title)}</h1>
+<header>
+	${kind === 'image' ? `<form id="folder-form"><input id="folder-path" type="text" aria-label="${escape(localize('folderMedia.folderPath', "Folder Path"))}" title="${escape(localize('folderMedia.folderPathHelp', "Enter a folder path and press Enter"))}" spellcheck="false"></form><p id="folder-error" role="alert"></p>` : `<h1>${escape(title)}</h1>`}
+	<p id="status" role="status">${escape(localize('folderMedia.scanning', "Scanning folders…"))}</p>
+</header>
 <ul id="files" class="${kind}"></ul>
-<footer>
-	<p id="status" role="status">${escape(localize('folderMedia.loading', "Scanning folders…"))}</p>
-	<button id="more" type="button" hidden>${escape(localize('folderMedia.loadMore', "Load {0} More", pageSize))}</button>
-</footer>
+<footer><button id="more" type="button" hidden></button></footer>
 <script nonce="${nonce}">
 	const vscode = acquireVsCodeApi();
 	const labels = ${labels};
@@ -64,6 +70,13 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, pageSize: 
 	const files = document.querySelector('#files');
 	const status = document.querySelector('#status');
 	const more = document.querySelector('#more');
+	const folder = document.querySelector('#folder-path');
+	const folderError = document.querySelector('#folder-error');
+	document.querySelector('#folder-form')?.addEventListener('submit', event => {
+		event.preventDefault();
+		folderError.textContent = '';
+		vscode.postMessage({ type: 'folder', path: folder.value });
+	});
 	const waves = new Map();
 	let decoding = false;
 	let playing;
@@ -155,11 +168,18 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, pageSize: 
 		const open = make('button', 'file');
 		open.type = 'button';
 		open.title = file.path;
+		open.draggable = true;
+		open.addEventListener('dragstart', event => {
+			event.dataTransfer.clearData();
+			event.dataTransfer.effectAllowed = 'copy';
+			event.dataTransfer.setData(${JSON.stringify(DataTransfers.RESOURCES)}, JSON.stringify([file.resource]));
+		});
 		open.addEventListener('click', () => vscode.postMessage({ type: 'open', index: file.index }));
 		if (isImage) {
 			const thumbnail = make('span', 'thumbnail');
 			const image = make('img');
 			image.alt = '';
+			image.draggable = false;
 			image.loading = 'lazy';
 			image.decoding = 'async';
 			image.addEventListener('error', () => thumbnail.replaceChildren(make('span', 'fallback', labels.imageUnavailable)), { once: true });
@@ -189,10 +209,17 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, pageSize: 
 	};
 
 	window.addEventListener('message', ({ data }) => {
+		if (data?.type === 'folder-error' && folderError) { folderError.textContent = data.message; return; }
 		if (data?.type !== 'page') { return; }
-		if (data.reset) { observer.disconnect(); waves.clear(); files.replaceChildren(); }
+		if (data.reset) {
+			observer.disconnect();
+			waves.clear();
+			files.replaceChildren();
+			if (folder) { folder.value = data.folder; folderError.textContent = ''; }
+		}
 		for (const file of data.files) { addFile(file); }
 		status.textContent = data.status;
+		more.textContent = data.loadLabel;
 		more.hidden = data.done || (data.loading && files.children.length === 0);
 		more.disabled = data.loading;
 	});

@@ -75,3 +75,33 @@ export class FolderMediaScan {
 		return { files, done: this.token.isCancellationRequested || (!this.nextFolder && !this.frames.length), skipped: this.skipped };
 	}
 }
+
+/** Buffers a bounded scan slice so the UI can show exact counts without rendering every match. */
+export class FolderMediaListing {
+	private readonly matches: URI[] = [];
+	private complete = false;
+	skipped = 0;
+	shown = 0;
+
+	constructor(private readonly scan: FolderMediaScan, private readonly kind: FolderMediaKind) { }
+
+	get files(): readonly URI[] { return this.matches.slice(0, this.shown); }
+	get total(): number | undefined { return this.complete ? this.matches.length : undefined; }
+	get limited(): boolean { return this.shown >= folderMediaLimit && this.total !== this.shown; }
+	get done(): boolean { return this.shown >= folderMediaLimit || this.total === this.shown; }
+	get nextCount(): number | undefined {
+		const batch = Math.min(folderMediaPageSize[this.kind], folderMediaLimit - this.shown);
+		return this.complete ? Math.min(batch, this.matches.length - this.shown) : this.matches.length - this.shown >= batch ? batch : undefined;
+	}
+
+	async loadMore(): Promise<void> {
+		const target = Math.min(this.shown + folderMediaPageSize[this.kind], folderMediaLimit);
+		if (!this.complete && this.matches.length < target) {
+			const page = await this.scan.nextPage(folderMediaLimit + 1 - this.matches.length);
+			this.matches.push(...page.files);
+			this.complete = page.done;
+			this.skipped = page.skipped;
+		}
+		this.shown = Math.min(this.matches.length, target);
+	}
+}

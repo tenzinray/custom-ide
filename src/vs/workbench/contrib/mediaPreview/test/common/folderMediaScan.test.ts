@@ -8,7 +8,7 @@ import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { FileType, IFileSystemProvider } from '../../../../../platform/files/common/files.js';
-import { FolderMediaScan } from '../../common/folderMediaScan.js';
+import { FolderMediaListing, FolderMediaScan } from '../../common/folderMediaScan.js';
 
 suite('Folder Media Scan', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -39,6 +39,20 @@ suite('Folder Media Scan', () => {
 			second: ['/repo/root.png'], done: true,
 			audio: ['/repo/generated/track.WAV'], visited: ['/repo', '/repo/generated', '/repo', '/repo/generated'],
 		});
+	});
+
+	test('reports the total and the actual size of the final batch', async () => {
+		const root = URI.file('/repo');
+		const scan = new FolderMediaScan(root, 'image', {
+			async readdir() {
+				return Array.from({ length: 64 }, (_, index) => [`img${index}.png`, FileType.File]);
+			},
+		}, CancellationToken.None);
+		const listing = new FolderMediaListing(scan, 'image');
+		await listing.loadMore();
+		const first = [listing.shown, listing.total, listing.nextCount];
+		await listing.loadMore();
+		assert.deepStrictEqual({ first, final: [listing.shown, listing.total, listing.nextCount, listing.done] }, { first: [60, 64, 4], final: [64, 64, 0, true] });
 	});
 
 	test('yields after a bounded number of directories and resumes on the next page', async () => {
