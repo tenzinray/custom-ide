@@ -190,7 +190,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 			files: listing?.files.slice(start).map((file, offset) => {
 				const index = start + offset;
 				const entry = this.curated?.files[index];
-				return { index, name: basename(file), text: typeof entry === 'object' ? entry.text : undefined, path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString(), resourcePath: file.scheme === Schemas.file ? file.fsPath : file.path, local: file.scheme === Schemas.file, nativeDrag: isNative && file.scheme === Schemas.file };
+				return { index, name: basename(file), text: typeof entry === 'object' ? entry.text : undefined, startAt: typeof entry === 'object' ? entry.startAt : undefined, path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString(), resourcePath: file.scheme === Schemas.file ? file.fsPath : file.path, local: file.scheme === Schemas.file, nativeDrag: isNative && file.scheme === Schemas.file };
 			}) ?? [],
 		});
 	}

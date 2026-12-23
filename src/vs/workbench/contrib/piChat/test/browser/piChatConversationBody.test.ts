@@ -72,6 +72,15 @@ suite('PiChatConversationBody', () => {
 		assert.deepStrictEqual({ premature, openedMedia, surroundingText: rendered.slice(-2).map(text => text.trim()) }, { premature: false, openedMedia: [payload], surroundingText: ['Here are the images.', 'Done.'] });
 	});
 
+	test('passes an optional start position through a single-track audio multi view', () => {
+		const path = URI.file('/repo/track.wav').fsPath;
+		const blocks = [92.009, -1, '92.009'].map(startAt => `\`\`\`pide-media\n${JSON.stringify({ kind: 'audio', files: [{ path, startAt }] })}\n\`\`\``);
+		body.update([{ id: 'cue', role: 'assistant', kind: 'text', content: blocks.join('\n\n') }], 1, []);
+		const buttons = body.element.querySelectorAll<HTMLButtonElement>('.pi-chat-open-media');
+		buttons[0]?.click();
+		assert.deepStrictEqual([buttons.length, openedMedia[0]?.files], [1, [{ path, startAt: 92.009 }]]);
+	});
+
 	test('loads complete command and edit details from saved Pi JSONL', async () => {
 		const service = store.add(new InMemoryTestFileService());
 		const sessionFile = URI.file('/repo/history.jsonl');

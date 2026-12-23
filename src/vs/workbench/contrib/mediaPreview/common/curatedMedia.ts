@@ -14,8 +14,13 @@ export const folderMediaLimit = 500;
 /** JSON inside a `pide-media` fence. One media kind per view; files are absolute local paths in display order. */
 export interface CuratedMedia {
 	readonly kind: 'image' | 'audio';
-	/** Each entry is a path, or a path with an optional plain-text label or note. */
-	readonly files: readonly (string | { readonly path: string; readonly text?: string })[];
+	/** Each entry is a path or an annotated file. */
+	readonly files: readonly (string | {
+		readonly path: string;
+		readonly text?: string;
+		/** Audio only: optional starting position in seconds, including fractional seconds. */
+		readonly startAt?: number;
+	})[];
 	/** Optional heading, at most 160 characters. */
 	readonly title?: string;
 	/** Optional plain-text notes, including line breaks, at most 8,000 characters. */
@@ -40,7 +45,8 @@ export function validateCuratedMedia(value: unknown): CuratedMedia | undefined {
 		let path: unknown = file;
 		if (file && typeof file === 'object' && !Array.isArray(file)) {
 			const item = file as Record<string, unknown>;
-			if (Object.keys(item).some(key => key !== 'path' && key !== 'text') || (item.text !== undefined && (typeof item.text !== 'string' || item.text.length > 240))) { return undefined; }
+			if (Object.keys(item).some(key => key !== 'path' && key !== 'text' && key !== 'startAt') || (item.text !== undefined && (typeof item.text !== 'string' || item.text.length > 240))) { return undefined; }
+			if (item.startAt !== undefined && (kind !== 'audio' || typeof item.startAt !== 'number' || !Number.isFinite(item.startAt) || item.startAt < 0)) { return undefined; }
 			path = item.path;
 		}
 		if (typeof path !== 'string' || path.length > 4096 || /[\0\r\n]/.test(path) || !isAbsolute(path) || path.startsWith('//') || path.startsWith('\\\\') || !matchesFolderMedia(kind, basename(path))) { return undefined; }

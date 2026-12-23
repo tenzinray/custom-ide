@@ -95,7 +95,8 @@ export const folderMediaAudioScript = String.raw`
 		player.preload = 'none';
 		player.src = file.url;
 		let waveformDuration;
-		let seekPending;
+		let seekPending = file.startAt;
+		let initialCue = seekPending !== undefined;
 		let unavailable = false;
 		let playRequested = false;
 		let frame;
@@ -163,14 +164,18 @@ export const folderMediaAudioScript = String.raw`
 			const total = duration();
 			if (!total) { return; }
 			const position = Number(seek.value) / 1000 * total;
+			initialCue = false;
 			if (player.readyState) { player.currentTime = position; }
 			else { seekPending = position; player.preload = 'metadata'; }
 			update();
 		});
 		player.addEventListener('loadedmetadata', () => {
 			if (seekPending !== undefined) {
-				player.currentTime = Math.min(seekPending, duration() ?? seekPending);
+				const total = duration();
+				// A stale cue shouldn't make Play start at the very end of the file.
+				player.currentTime = initialCue && total !== undefined && seekPending >= total ? 0 : Math.min(seekPending, total ?? seekPending);
 				seekPending = undefined;
+				initialCue = false;
 			}
 			update();
 		});
