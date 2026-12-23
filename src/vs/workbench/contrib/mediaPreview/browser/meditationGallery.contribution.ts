@@ -46,10 +46,11 @@ registerAction2(class extends Action2 {
 		const title = localize('meditationGallery.title', "Meditation Gallery");
 		const editor = webviews.openWebview({ title, options: {}, contentOptions: { localResourceRoots: [repo], allowScripts: true }, extension: undefined }, 'meditationGallery', title, undefined, { group: ACTIVE_GROUP });
 		const listener = editor.webview.onMessage(({ message }) => {
-			if (message?.type !== 'open' || !Number.isInteger(message.index)) { return; }
+			if ((message?.type !== 'open' && message?.type !== 'reveal-folder') || !Number.isInteger(message.index)) { return; }
 			const entry = entries[message.index];
-			if (entry?.script) { void editors.openEditor({ resource: entry.script, options: { pinned: true } }); }
-			else if (entry) { void commands.executeCommand(REVEAL_IN_EXPLORER_COMMAND_ID, entry.folder); }
+			if (!entry) { return; }
+			if (message.type === 'open' && entry.script) { void editors.openEditor({ resource: entry.script, options: { pinned: true } }); }
+			else { void commands.executeCommand(REVEAL_IN_EXPLORER_COMMAND_ID, entry.folder); }
 		});
 		const dispose = editor.onWillDispose(() => { listener.dispose(); dispose.dispose(); });
 		editor.webview.setHtml(galleryHtml(entries));
@@ -63,6 +64,7 @@ function galleryHtml(entries: Awaited<ReturnType<typeof readMeditationGallery>>)
 		'fulls-writting': localize('meditationGallery.writing', "Writing"), 'fulls-breathwork': localize('meditationGallery.breathwork', "Breathwork"),
 		grid: localize('meditationGallery.grid', "Grid"), list: localize('meditationGallery.list', "List"),
 		category: localize('meditationGallery.category', "Category"), layout: localize('meditationGallery.layout', "Layout"),
+		reveal: localize('meditationGallery.revealFolder', "Reveal Folder in Explorer"),
 		empty: localize('meditationGallery.empty', "No meditations in this category."),
 	};
 	const data = JSON.stringify({ labels, categories: ['all', ...meditationCategories], entries: entries.map(({ category, name, cover }) => ({ category, name, url: cover ? asWebviewUri(cover).toString() : undefined })) }).replace(/</g, '\\u003c');
@@ -82,13 +84,18 @@ section:not([hidden]) ~ section { margin-top: 24px; }
 h2 { margin: 0 0 8px; font-size: 1.15em; }
 ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 12px; }
 .list ul { grid-template-columns: 1fr; gap: 4px; }
-li button { width: 100%; padding: 6px; display: grid; gap: 8px; text-align: start; overflow-wrap: anywhere; }
+li { position: relative; }
+.open-meditation { width: 100%; padding: 6px; display: grid; gap: 8px; text-align: start; overflow-wrap: anywhere; }
+.meditation-name { padding-inline-end: 28px; min-height: 20px; }
+.reveal-folder { position: absolute; inset-inline-end: 4px; bottom: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; color: var(--vscode-icon-foreground); }
+.list .reveal-folder { top: 50%; bottom: auto; transform: translateY(-50%); }
 .cover { position: relative; display: grid; place-items: center; aspect-ratio: 1; background: var(--vscode-sideBar-background); border-radius: inherit; overflow: hidden; }
 .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.list li button { grid-template-columns: 48px 1fr; align-items: center; gap: 12px; }
+.list .open-meditation { grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: 12px; }
 .placeholder, #empty { color: var(--vscode-descriptionForeground); }
 [hidden] { display: none !important; }
 </style></head><body><header><nav id="categories"></nav><nav id="layouts"></nav></header><main></main><p id="empty" hidden></p>
+<template id="folder-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 13.5v-10h5l1.5 2h6.5v8z"/></svg></template>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 const { labels, categories, entries } = ${data};
@@ -97,6 +104,7 @@ let category = categories.includes(saved?.category) ? saved.category : 'all';
 let layout = saved?.layout === 'list' ? 'list' : 'grid';
 const main = document.querySelector('main');
 const empty = document.querySelector('#empty');
+const folderIcon = document.querySelector('#folder-icon');
 empty.textContent = labels.empty;
 const make = (tag, text) => { const el = document.createElement(tag); if (text) { el.textContent = text; } return el; };
 const sections = new Map(categories.slice(1).map(key => {
@@ -110,6 +118,7 @@ const sections = new Map(categories.slice(1).map(key => {
 entries.forEach((entry, index) => {
   const row = make('li');
   const button = make('button');
+  button.className = 'open-meditation';
   button.type = 'button';
   const cover = make('span');
   cover.className = 'cover';
@@ -119,9 +128,18 @@ entries.forEach((entry, index) => {
     image.loading = 'lazy'; image.alt = ''; image.src = entry.url;
     image.addEventListener('error', placeholder, { once: true }); cover.append(image);
   } else { placeholder(); }
-  button.append(cover, make('span', entry.name));
+  const name = make('span', entry.name);
+  name.className = 'meditation-name';
+  button.append(cover, name);
   button.addEventListener('click', () => vscode.postMessage({ type: 'open', index }));
-  row.append(button); sections.get(entry.category).list.append(row);
+  const reveal = make('button');
+  reveal.className = 'reveal-folder';
+  reveal.type = 'button';
+  reveal.title = labels.reveal;
+  reveal.setAttribute('aria-label', labels.reveal);
+  reveal.append(folderIcon.content.cloneNode(true));
+  reveal.addEventListener('click', () => vscode.postMessage({ type: 'reveal-folder', index }));
+  row.append(button, reveal); sections.get(entry.category).list.append(row);
 });
 const controls = (id, groupLabel, keys, select) => {
   const nav = document.getElementById(id);
