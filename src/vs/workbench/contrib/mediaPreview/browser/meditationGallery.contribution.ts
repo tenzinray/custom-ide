@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Codicon } from '../../../../base/common/codicons.js';
+import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -19,18 +20,21 @@ import { REVEAL_IN_EXPLORER_COMMAND_ID } from '../../files/browser/fileConstants
 import { VIEW_ID } from '../../files/common/files.js';
 import { asWebviewUri, webviewGenericCspSource } from '../../webview/common/webview.js';
 import { IWebviewWorkbenchService } from '../../webviewPanel/browser/webviewWorkbenchService.js';
-import { isMeditationGalleryRepo, meditationCategories, meditationGalleryContext, readMeditationGallery } from '../common/meditationGallery.js';
+import { isMeditationGalleryRepo, meditationCategories, meditationGalleryContext, openMeditationGalleryCommand, readMeditationGallery } from '../common/meditationGallery.js';
 
 registerAction2(class extends Action2 {
 	constructor() {
-		super({ id: 'workbench.files.action.openMeditationGallery', title: localize2('meditationGallery.open', "Open Meditation Gallery"), icon: Codicon.library,
+		super({ id: openMeditationGalleryCommand, title: localize2('meditationGallery.open', "Open Meditation Gallery"), icon: Codicon.library,
 			menu: { id: MenuId.ViewTitle, group: 'navigation', order: 32, when: ContextKeyExpr.and(ContextKeyExpr.equals('view', VIEW_ID), WorkbenchStateContext.isEqualTo('folder'), ContextKeyExpr.has(meditationGalleryContext)) },
 		});
 	}
 
-	override async run(accessor: ServicesAccessor): Promise<void> {
-		const repo = accessor.get(IWorkspaceContextService).getWorkspace().folders[0]?.uri;
-		if (!isMeditationGalleryRepo(repo, accessor.get(IPathService).userHome({ preferLocal: true }))) { return; }
+	override async run(accessor: ServicesAccessor, resource?: URI): Promise<void> {
+		const folders = accessor.get(IWorkspaceContextService).getWorkspace().folders;
+		const home = accessor.get(IPathService).userHome({ preferLocal: true });
+		if (URI.isUri(resource) && !isMeditationGalleryRepo(resource, home)) { return; }
+		const repo = folders.find(folder => isMeditationGalleryRepo(folder.uri, home))?.uri;
+		if (!repo) { return; }
 		const files = accessor.get(IFileService);
 		const webviews = accessor.get(IWebviewWorkbenchService);
 		const editors = accessor.get(IEditorService);

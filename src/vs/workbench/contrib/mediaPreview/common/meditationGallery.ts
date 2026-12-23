@@ -9,6 +9,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { FileType, IFileSystemProvider } from '../../../../platform/files/common/files.js';
 import { matchesFolderMedia } from './curatedMedia.js';
 
+export const openMeditationGalleryCommand = 'workbench.files.action.openMeditationGallery';
 export const meditationGalleryContext = 'meditationGalleryRepo';
 export const meditationCategories = ['fulls', 'fulls-writting', 'fulls-breathwork'] as const;
 
