@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { getWindow } from '../../../../base/browser/dom.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { isNative } from '../../../../base/common/platform.js';
@@ -21,6 +22,7 @@ import { asWebviewUri } from '../../webview/common/webview.js';
 import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
 import { FolderMediaKind, folderMediaLimit, FolderMediaListing, FolderMediaScan } from '../common/folderMediaScan.js';
 import { AUDIO_PREVIEW_EDITOR_ID, FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, IMAGE_PREVIEW_EDITOR_ID } from '../common/mediaPreview.js';
+import { setFolderMediaPositionDrag } from './folderMediaPositionDrag.js';
 import { folderMediaHtml } from './folderMediaWebview.js';
 
 export class FolderMediaEditorInput extends WebviewInput {
@@ -62,8 +64,12 @@ export class FolderMediaEditorInput extends WebviewInput {
 				void this.changeFolder(message.path);
 			} else if (message?.type === 'drag') {
 				const file = this.getDisplayedFile(message.index);
-				if (isNative && file?.scheme === Schemas.file) {
-					void this.commands.executeCommand(FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, file);
+				if (file) {
+					const window = getWindow(webview.container);
+					setFolderMediaPositionDrag(window, file, this.kind === 'audio' ? message.position : undefined);
+					if (isNative && file.scheme === Schemas.file) {
+						void this.commands.executeCommand(FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, file);
+					}
 				}
 			} else if (message?.type === 'open') {
 				const file = this.getDisplayedFile(message.index);

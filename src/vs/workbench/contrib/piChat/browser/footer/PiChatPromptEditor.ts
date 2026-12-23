@@ -108,7 +108,7 @@ export class PiChatPromptEditor extends Disposable {
 		this.setSelectionRange(start, end);
 	}
 
-	insertFiles(resources: readonly URI[]): void {
+	insertFiles(resources: readonly URI[], position?: string): void {
 		if (this.disabled || !resources.length) { return; }
 		const start = this.selectionStart;
 		const end = this.selectionEnd;
@@ -116,6 +116,7 @@ export class PiChatPromptEditor extends Disposable {
 		this.setSelectionRange(start, end);
 		const fragment = $('span');
 		for (const resource of resources) { fragment.append(this.fileChip(resource), ' '); }
+		if (position && resources.length === 1) { fragment.append(`(${position}) `); }
 		const cursor = start + this.serialize(fragment).length;
 		this.insertFragment(fragment);
 		this.setSelectionRange(cursor, cursor);

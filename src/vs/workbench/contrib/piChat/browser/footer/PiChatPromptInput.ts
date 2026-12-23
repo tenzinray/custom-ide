@@ -44,8 +44,8 @@ export class PiChatPromptInput extends Disposable {
 		}));
 	}
 
-	insertFiles(resources: readonly URI[]): void {
-		this.input.insertFiles(resources);
+	insertFiles(resources: readonly URI[], position?: string): void {
+		this.input.insertFiles(resources, position);
 		this.historyIndex = -1;
 		this.cacheDraft();
 		this.onChange();

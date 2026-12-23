@@ -9,6 +9,7 @@ import { isMacintosh } from '../../../../../base/common/platform.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { InMemoryStorageService } from '../../../../../platform/storage/common/storage.js';
+import { setFolderMediaPositionDrag, takeFolderMediaPositionDrag } from '../../../mediaPreview/browser/folderMediaPositionDrag.js';
 import { PiChatInputCacheService } from '../../browser/PiChatInputCacheService.js';
 import { PiChatPromptInput } from '../../browser/footer/PiChatPromptInput.js';
 import { PiChatPromptEditor } from '../../browser/footer/PiChatPromptEditor.js';
@@ -82,6 +83,23 @@ suite('PiChatPromptEditor', () => {
 		});
 		editor.element.ownerDocument.execCommand('insertText', false, 'next');
 		assert.strictEqual(editor.value, '[a.ts](file:///repo/a.ts) next');
+	});
+
+	test('inserts a dropped audio position next to the file reference', () => {
+		editor.value = 'before after';
+		editor.focus();
+		editor.setSelectionRange(7, 7);
+		const track = URI.file('/repo/track.wav');
+		setFolderMediaPositionDrag(mainWindow, track, '0:12.345');
+		editor.insertFiles([track], takeFolderMediaPositionDrag(mainWindow, [track]));
+		editor.element.ownerDocument.execCommand('insertText', false, 'next ');
+		assert.strictEqual(editor.value, 'before [track.wav](file:///repo/track.wav) (0:12.345) next after');
+	});
+
+	test('does not carry a playhead position into a later file drag', () => {
+		const track = URI.file('/repo/track.wav');
+		setFolderMediaPositionDrag(mainWindow, track, '0:12.345');
+		assert.deepStrictEqual([takeFolderMediaPositionDrag(mainWindow, [URI.file('/repo/other.wav')]), takeFolderMediaPositionDrag(mainWindow, [track])], [undefined, undefined]);
 	});
 
 	test('keeps the caret after multiple files inserted in the middle of a draft', () => {

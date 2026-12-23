@@ -39,7 +39,10 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 	#folder-error { color: var(--vscode-errorForeground); }
 	#folder-error:empty { display: none; }
 	#files { list-style: none; padding: 0; margin: 0; }
-	#files.image { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 14px; }
+	#files.image { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile-size, 200px), 100%), 1fr)); gap: 14px; }
+	.gallery-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; column-gap: 16px; }
+	.grid-size { display: inline-flex; align-items: center; gap: 8px; font-size: .85em; color: var(--vscode-descriptionForeground); }
+	.grid-size input { width: 104px; accent-color: var(--vscode-textLink-foreground); }
 	#files.audio { max-width: 820px; }
 	.audio li { padding: 12px; border: 1px solid transparent; border-bottom-color: var(--vscode-widget-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); }
 	.audio li.is-current { background: var(--vscode-list-inactiveSelectionBackground); border-color: var(--vscode-contrastActiveBorder, transparent); }
@@ -61,6 +64,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 	.track-toggle:disabled { opacity: .5; cursor: default; }
 	.track-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 	.track-clock { min-width: 16ch; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--vscode-descriptionForeground); }
+	.track-clock[draggable] { cursor: grab; user-select: none; }
 	.track-hint { margin-left: 42px; font-size: .8em; }
 	.track-hint.is-warning { color: var(--vscode-editorWarning-foreground); }
 	.track-hint:empty { display: none; }
@@ -83,7 +87,10 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 <header>
 	<form id="folder-form"><input id="folder-path" type="text" aria-label="${escape(localize('folderMedia.folderPath', "Folder Path"))}" title="${escape(localize('folderMedia.folderPathHelp', "Enter a folder path and press Enter"))}" spellcheck="false"></form>
 	<p id="folder-error" role="alert"></p>
-	<p id="status" role="status">${escape(localize('folderMedia.scanning', "Scanning folders…"))}</p>
+	<div class="gallery-toolbar">
+		<p id="status" role="status">${escape(localize('folderMedia.scanning', "Scanning folders…"))}</p>
+		${kind === 'image' ? `<label class="grid-size">${escape(localize('folderMedia.imageSize', "Image Size"))}<input id="image-size" type="range" min="100" max="380" step="20" value="200"></label>` : ''}
+	</div>
 </header>
 <ul id="files" class="${kind}"></ul>
 <footer><button id="more" type="button" hidden></button></footer>
@@ -96,6 +103,15 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 	const more = document.querySelector('#more');
 	const folder = document.querySelector('#folder-path');
 	const folderError = document.querySelector('#folder-error');
+	const imageSize = document.querySelector('#image-size');
+	if (imageSize) {
+		const savedSize = vscode.getState()?.imageSize;
+		if (typeof savedSize === 'number' && Number.isFinite(savedSize)) { imageSize.value = savedSize; }
+		const resizeGrid = () => files.style.setProperty('--tile-size', imageSize.valueAsNumber + 'px');
+		imageSize.addEventListener('input', resizeGrid);
+		imageSize.addEventListener('change', () => vscode.setState({ imageSize: imageSize.valueAsNumber }));
+		resizeGrid();
+	}
 	document.querySelector('#folder-form')?.addEventListener('submit', event => {
 		event.preventDefault();
 		folderError.textContent = '';
@@ -109,6 +125,17 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 		return node;
 	};
 
+	const dragFile = (event, file, position) => {
+		vscode.postMessage({ type: 'drag', index: file.index, position });
+		if (file.nativeDrag) {
+			event.preventDefault();
+			return;
+		}
+		event.dataTransfer.clearData();
+		event.dataTransfer.effectAllowed = 'copy';
+		event.dataTransfer.setData(${JSON.stringify(DataTransfers.RESOURCES)}, JSON.stringify([file.resource]));
+	};
+
 	${kind === 'audio' ? folderMediaWaveformScript + folderMediaAudioScript : ''}
 
 	const addFile = file => {
@@ -119,16 +146,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 		open.type = 'button';
 		open.title = file.path;
 		open.draggable = true;
-		open.addEventListener('dragstart', event => {
-			if (file.nativeDrag) {
-				event.preventDefault();
-				vscode.postMessage({ type: 'drag', index: file.index });
-				return;
-			}
-			event.dataTransfer.clearData();
-			event.dataTransfer.effectAllowed = 'copy';
-			event.dataTransfer.setData(${JSON.stringify(DataTransfers.RESOURCES)}, JSON.stringify([file.resource]));
-		});
+		open.addEventListener('dragstart', event => dragFile(event, file));
 		open.addEventListener('click', () => vscode.postMessage({ type: 'open', index: file.index }));
 		if (isImage) {
 			const thumbnail = make('span', 'thumbnail');

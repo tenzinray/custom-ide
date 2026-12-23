@@ -31,6 +31,7 @@ import { IContextViewService } from '../../../../platform/contextview/browser/co
 import { PiChatFileLinkService } from './PiChatFileLinkService.js';
 import { decoratePiChatFileLinks } from './body/PiChatFileLinks.js';
 import { openPiChatTableEditor } from './body/PiChatMarkdownTable.js';
+import { takeFolderMediaPositionDrag } from '../../mediaPreview/browser/folderMediaPositionDrag.js';
 import { IWebviewWorkbenchService } from '../../webviewPanel/browser/webviewWorkbenchService.js';
 import { decoratePiChatPermissionLinks } from './body/PiChatPermissionLinks.js';
 import { PiChatInputCacheService } from './PiChatInputCacheService.js';
@@ -135,7 +136,8 @@ export class PiChatConversationPane extends Disposable {
 				if (this.summary && resources.length) {
 					event.preventDefault();
 					event.stopPropagation();
-					this.insertFiles(resources);
+					const position = takeFolderMediaPositionDrag(getWindow(this.element), resources);
+					this.footerControls.value?.insertFiles(resources, position);
 				}
 			},
 		}));

@@ -28,7 +28,7 @@ export interface PiChatFooterControls extends IDisposable {
 	setAccounts(accounts: PiChatOpenAIAccounts | undefined): void;
 	recordEvent(): void;
 	restore(text: string): void;
-	insertFiles(resources: readonly URI[]): void;
+	insertFiles(resources: readonly URI[], position?: string): void;
 }
 
 /** Composer presentation and local draft state; the conversation pane owns sending. */
@@ -103,5 +103,5 @@ export function renderPiChatFooter(footer: HTMLElement, summary: PiChatSessionSu
 	send.addEventListener('click', () => promptInput.submit());
 	update();
 	setReasoning(undefined);
-	return { setBusy, setReasoning, setAccounts: accounts => accountPicker.update(accounts), recordEvent: () => statusBar.value?.recordEvent(), restore: text => promptInput.restore(text), insertFiles: resources => promptInput.insertFiles(resources), dispose: () => { accountPicker.dispose(); dictation.dispose(); statusBar.dispose(); promptInput.dispose(); } };
+	return { setBusy, setReasoning, setAccounts: accounts => accountPicker.update(accounts), recordEvent: () => statusBar.value?.recordEvent(), restore: text => promptInput.restore(text), insertFiles: (resources, position) => promptInput.insertFiles(resources, position), dispose: () => { accountPicker.dispose(); dictation.dispose(); statusBar.dispose(); promptInput.dispose(); } };
 }

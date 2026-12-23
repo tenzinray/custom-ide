@@ -101,6 +101,8 @@ export const folderMediaAudioScript = String.raw`
 		let frame;
 		let lastPosition;
 		let lastTotal;
+		clock.draggable = true;
+		clock.addEventListener('dragstart', event => dragFile(event, file, timeLabel(seekPending ?? player.currentTime, true)));
 		const duration = () => Number.isFinite(player.duration) && player.duration > 0 ? player.duration : waveformDuration;
 		const paintPosition = (position, total) => {
 			const progress = total ? Math.min(1, position / total) : 0;
