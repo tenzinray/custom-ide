@@ -34,6 +34,8 @@ export interface CuratedMedia {
 	readonly text?: string;
 	/** Optional choices repeated on each item. The last choice for an item is saved. */
 	readonly actions?: readonly CuratedMediaAction[];
+	/** Audio only. Record a playhead position or start/end range instead of action choices. */
+	readonly selection?: 'position' | 'range';
 }
 
 const matchesMedia = { image: parse(IMAGE_PREVIEW_FILE_PATTERN), audio: parse(AUDIO_PREVIEW_FILE_PATTERN) };
@@ -56,8 +58,8 @@ function isCuratedMediaAction(value: unknown): value is CuratedMediaAction {
 
 export function validateCuratedMedia(value: unknown): CuratedMedia | undefined {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) { return undefined; }
-	const { kind, files, title, text, actions } = value as Record<string, unknown>;
-	if (Object.keys(value).some(key => !['kind', 'files', 'title', 'text', 'actions'].includes(key)) || (kind !== 'image' && kind !== 'audio') || !Array.isArray(files) || !files.length || files.length > folderMediaLimit) { return undefined; }
+	const { kind, files, title, text, actions, selection } = value as Record<string, unknown>;
+	if (Object.keys(value).some(key => !['kind', 'files', 'title', 'text', 'actions', 'selection'].includes(key)) || (kind !== 'image' && kind !== 'audio') || !Array.isArray(files) || !files.length || files.length > folderMediaLimit) { return undefined; }
 	for (const file of files as unknown[]) {
 		let path: unknown = file;
 		if (file && typeof file === 'object' && !Array.isArray(file)) {
@@ -70,5 +72,9 @@ export function validateCuratedMedia(value: unknown): CuratedMedia | undefined {
 	}
 	if ((title !== undefined && (typeof title !== 'string' || title.length > 160)) || (text !== undefined && (typeof text !== 'string' || text.length > 8000))) { return undefined; }
 	if (actions !== undefined && (!Array.isArray(actions) || actions.length > 12 || !actions.every(isCuratedMediaAction) || new Set(actions.map(action => action.value)).size !== actions.length)) { return undefined; }
+	if (selection !== undefined) {
+		if (kind !== 'audio' || (selection !== 'position' && selection !== 'range') || actions?.length) { return undefined; }
+		return { kind, files, title, text, selection };
+	}
 	return actions?.length ? { kind, files, title, text, actions } : { kind, files, title, text };
 }

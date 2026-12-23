@@ -27,16 +27,36 @@ suite('Folder Media Decisions', () => {
 		], [media.actions, undefined, undefined]);
 	});
 
+	test('saves and restores audio positions and completed ranges in separate reviews', async () => {
+		const files = store.add(new FileService(new NullLogService()));
+		store.add(files.registerProvider(repo.scheme, store.add(new InMemoryFileSystemProvider())));
+		const point = validateCuratedMedia({ kind: 'audio', files: paths, selection: 'position' })!;
+		const range = validateCuratedMedia({ kind: 'audio', files: paths, selection: 'range' })!;
+		const points = new FolderMediaDecisionsService(files, repo, point);
+		const ranges = new FolderMediaDecisionsService(files, repo, range);
+		await assert.rejects(ranges.save(0, { start: 4.125 }));
+		await assert.rejects(ranges.save(0, { start: 4.125, end: 2 }));
+		assert.strictEqual(await files.exists(ranges.resource), false);
+		await points.save(0, { position: 0 });
+		await points.save(0, { position: 1.234 });
+		await ranges.save(0, { start: 2.125, end: 4.5 });
+		assert.deepStrictEqual([
+			await new FolderMediaDecisionsService(files, repo, point).load(),
+			await new FolderMediaDecisionsService(files, repo, range).load(),
+			validateCuratedMedia({ ...media, selection: 'range' }),
+		], [[{ index: 0, path: paths[0], position: 1.234 }], [{ index: 0, path: paths[0], start: 2.125, end: 4.5 }], undefined]);
+	});
+
 	test('creates the results on first choice and restores the latest choice for each item', async () => {
 		const files = store.add(new FileService(new NullLogService()));
 		store.add(files.registerProvider(repo.scheme, store.add(new InMemoryFileSystemProvider())));
 		const review = validateCuratedMedia(media)!;
 		const first = new FolderMediaDecisionsService(files, repo, review);
 		assert.deepStrictEqual([await first.load(), await files.exists(dirname(first.resource))], [undefined, false]);
-		await assert.rejects(first.save(0, 'other'));
-		await first.save(0, 'keep');
+		await assert.rejects(first.save(0, { response: 'other' }));
+		await first.save(0, { response: 'keep' });
 		const reopened = new FolderMediaDecisionsService(files, repo, review);
-		await Promise.all([first.save(0, 'delete'), reopened.save(1, 'keep')]);
+		await Promise.all([first.save(0, { response: 'delete' }), reopened.save(1, { response: 'keep' })]);
 		assert.deepStrictEqual({ folder: dirname(reopened.resource).path, entries: await reopened.load() }, {
 			folder: '/repo/media-decisions', entries: [{ index: 0, path: paths[0], response: 'delete' }, { index: 1, path: paths[1], response: 'keep' }],
 		});

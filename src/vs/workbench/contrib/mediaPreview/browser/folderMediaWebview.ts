@@ -10,6 +10,7 @@ import { localize } from '../../../../nls.js';
 import { webviewGenericCspSource } from '../../webview/common/webview.js';
 import { CuratedMedia } from '../common/curatedMedia.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
+import { folderMediaAudioSelectionScript } from './folderMediaAudioSelectionScript.js';
 import { folderMediaAudioScript } from './folderMediaAudioScript.js';
 import { folderMediaWaveformScript } from './folderMediaWaveformScript.js';
 
@@ -19,6 +20,10 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	const attachDecisionsLabel = escape(localize('folderMedia.attachDecisions', "Add Decisions File to Pi Chat"));
 	const actions = JSON.stringify(showDecisions ? curated?.actions ?? [] : []).replace(/</g, '\\u003c');
 	const labels = JSON.stringify({
+		markPosition: localize('folderMedia.markPosition', "Mark Position"),
+		setStart: localize('folderMedia.setRangeStart', "Set Start"),
+		setEnd: localize('folderMedia.setRangeEnd', "Set End"),
+		endAfterStart: localize('folderMedia.endAfterStart', "Seek to a point after the start."),
 		play: localize('folderMedia.play', "Play"),
 		pause: localize('folderMedia.pause', "Pause"),
 		seek: localize('folderMedia.seek', "Seek"),
@@ -50,6 +55,10 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	.media-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 	.media-action { font: inherit; font-size: .9em; cursor: pointer; padding: 4px 8px; border-radius: var(--vscode-cornerRadius-small, 4px); border: 1px solid transparent; }
 	.media-action[aria-pressed="false"] { background-color: color-mix(in srgb, var(--action-color) 20%, transparent); color: var(--vscode-editor-foreground); }
+	.media-action:disabled { opacity: .5; cursor: default; }
+	.track-selection-label { align-self: center; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+	.track-selection-marker { position: absolute; z-index: 1; inset: 0 auto; min-width: 2px; background: var(--vscode-editorWarning-foreground); opacity: .65; pointer-events: none; }
+	.waveform-seek { z-index: 2; }
 	.media-action:hover { border-color: currentColor; }
 	.media-action[aria-pressed="true"] { background-color: var(--action-color); color: var(--action-foreground); border-color: currentColor; box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
 	.curated-title { margin: 0 0 8px; font-size: 1.3em; overflow-wrap: anywhere; }
@@ -131,6 +140,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	const vscode = acquireVsCodeApi();
 	const labels = ${labels};
 	const actions = ${actions};
+	const selection = ${JSON.stringify(showDecisions ? curated?.selection ?? null : null)};
+	const selectionRows = new Map();
 	let decisions = new Map();
 	const rowActions = new Map();
 	const decisionsPath = document.querySelector('#decisions-path');
@@ -139,7 +150,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	document.querySelector('#attach-decisions')?.addEventListener('click', () => vscode.postMessage({ type: 'attach-decisions' }));
 	const updateActions = index => {
 		for (const [value, button] of rowActions.get(index) ?? []) {
-			button.setAttribute('aria-pressed', String(decisions.get(index) === value));
+			button.setAttribute('aria-pressed', String(decisions.get(index)?.response === value));
 		}
 	};
 	const isImage = ${kind === 'image'};
@@ -196,7 +207,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		event.dataTransfer.setData(${JSON.stringify(DataTransfers.RESOURCES)}, JSON.stringify([file.resource]));
 	};
 
-	${kind === 'audio' ? folderMediaWaveformScript + folderMediaAudioScript : ''}
+	${kind === 'audio' ? folderMediaWaveformScript + folderMediaAudioScript + folderMediaAudioSelectionScript : ''}
 
 	const addFile = file => {
 		if (file.index < files.children.length) { return; }
@@ -251,8 +262,9 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	window.addEventListener('message', ({ data }) => {
 		if (data?.type === 'folder-error' && folderError) { folderError.textContent = data.message; return; }
 		if (data?.type === 'decisions' && decisionsPath) {
-			decisions = new Map(data.entries.map(entry => [entry.index, entry.response]));
+			decisions = new Map(data.entries.map(entry => [entry.index, entry]));
 			for (const index of rowActions.keys()) { updateActions(index); }
+			for (const render of selectionRows.values()) { render(); }
 			decisionsPath.parentElement.hidden = !data.path;
 			decisionsPath.textContent = data.path ?? '';
 			decisionsPath.title = data.path ?? '';
@@ -265,6 +277,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 			if (!isImage) { resetAudioRows(); }
 			files.replaceChildren();
 			rowActions.clear();
+			selectionRows.clear();
 			if (folder) { folder.value = data.folder; folderError.textContent = ''; }
 		}
 		for (const file of data.files) { addFile(file); }

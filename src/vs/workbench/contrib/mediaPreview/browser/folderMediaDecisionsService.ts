@@ -13,10 +13,10 @@ import { CuratedMedia, curatedMediaFilePath } from '../common/curatedMedia.js';
 
 const writes = new SequencerByKey<string>();
 
-interface MediaDecision {
-	readonly index: number;
-	readonly path: string;
-	readonly response: string;
+type MediaDecision = { readonly index: number; readonly path: string } & ({ readonly response: string } | { readonly position: number } | { readonly start: number; readonly end: number });
+
+function isTimestamp(value: unknown): value is number {
+	return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
 /** Saves review choices only. Identical curated payloads in the same repo reopen the same review. */
@@ -37,12 +37,13 @@ export class FolderMediaDecisionsService {
 		return (await this.read())?.decisions;
 	}
 
-	async save(index: number, response: string): Promise<readonly MediaDecision[]> {
-		if (!this.paths[index] || !this.responses.has(response)) { throw new Error('Invalid media decision'); }
+	async save(index: number, value: unknown): Promise<readonly MediaDecision[]> {
+		const decision = this.parseDecision(index, value);
+		if (!decision) { throw new Error('Invalid media decision'); }
 		return writes.queue(this.resource.toString(), async () => {
 			const existing = await this.read();
 			const decisions = new Map(existing?.decisions.map(decision => [decision.index, decision]));
-			decisions.set(index, { index, path: this.paths[index], response });
+			decisions.set(index, decision);
 			const entries = [...decisions.values()].sort((a, b) => a.index - b.index);
 			const content = VSBuffer.fromString(JSON.stringify({ title: this.media.title, decisions: entries }, undefined, '\t') + '\n');
 			if (existing) {
@@ -55,6 +56,16 @@ export class FolderMediaDecisionsService {
 		});
 	}
 
+	private parseDecision(index: number, value: unknown): MediaDecision | undefined {
+		const path = this.paths[index];
+		if (!Number.isInteger(index) || !path || !value || typeof value !== 'object') { return undefined; }
+		const { response, position, start, end } = value as Record<string, unknown>;
+		if (this.media.selection === 'position' && isTimestamp(position)) { return { index, path, position }; }
+		if (this.media.selection === 'range' && isTimestamp(start) && isTimestamp(end) && end > start) { return { index, path, start, end }; }
+		if (!this.media.selection && typeof response === 'string' && this.responses.has(response)) { return { index, path, response }; }
+		return undefined;
+	}
+
 	private async read() {
 		try {
 			const folder = await this.files.stat(dirname(this.resource));
@@ -63,7 +74,7 @@ export class FolderMediaDecisionsService {
 			if (!stat.isFile || stat.isSymbolicLink || stat.size > 4 * 1024 * 1024) { throw new Error('Invalid media decisions file'); }
 			const file = await this.files.readFile(this.resource);
 			const data = JSON.parse(file.value.toString()) as { decisions?: MediaDecision[] };
-			if (!Array.isArray(data?.decisions) || !data.decisions.every(item => item && Number.isInteger(item.index) && this.paths[item.index] === item.path && this.responses.has(item.response))) { throw new Error('Invalid media decisions'); }
+			if (!Array.isArray(data?.decisions) || !data.decisions.every(item => item && this.paths[item.index] === item.path && this.parseDecision(item.index, item))) { throw new Error('Invalid media decisions'); }
 			return { decisions: data.decisions, etag: file.etag, mtime: file.mtime };
 		} catch (error) {
 			if ((error instanceof FileOperationError && error.fileOperationResult === FileOperationResult.FILE_NOT_FOUND) || toFileSystemProviderErrorCode(error) === FileSystemProviderErrorCode.FileNotFound) { return undefined; }

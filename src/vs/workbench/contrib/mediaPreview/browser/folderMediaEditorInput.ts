@@ -60,7 +60,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 			extension: undefined,
 		});
 		super({ viewType, name, providedId: undefined, iconPath: undefined }, webview, themes);
-		const decisions = reviewRepo && curated?.actions?.length ? new FolderMediaDecisionsService(fileService, reviewRepo, curated) : undefined;
+		const decisions = reviewRepo && (curated?.actions?.length || curated?.selection) ? new FolderMediaDecisionsService(fileService, reviewRepo, curated) : undefined;
 		let hasSavedDecisions = false;
 		const postDecisions = async (operation: ReturnType<FolderMediaDecisionsService['load']>, saving: boolean) => {
 			try {
@@ -80,8 +80,8 @@ export class FolderMediaEditorInput extends WebviewInput {
 				if (!this.cancellation.value) { void this.reset(curatedFiles); }
 				else { this.postPage(0, true); }
 				if (decisions) { void postDecisions(decisions.load(), false); }
-			} else if (message?.type === 'decision' && decisions && this.getDisplayedFile(message.index) && typeof message.response === 'string') {
-				void postDecisions(decisions.save(message.index, message.response), true);
+			} else if (message?.type === 'decision' && decisions && this.getDisplayedFile(message.index)) {
+				void postDecisions(decisions.save(message.index, message), true);
 			} else if (message?.type === 'open-decisions' && decisions && hasSavedDecisions) {
 				void this.editors.openEditor({ resource: decisions.resource, options: { pinned: true } });
 			} else if (message?.type === 'attach-decisions' && decisions && hasSavedDecisions) {

@@ -84,8 +84,8 @@ export const folderMediaAudioScript = String.raw`
 		const seek = make('input', 'waveform-seek');
 		seek.type = 'range';
 		seek.min = 0;
-		seek.max = 1000;
-		seek.step = 1;
+		seek.max = 0;
+		seek.step = .001;
 		seek.value = 0;
 		seek.disabled = true;
 		seek.setAttribute('aria-label', labels.seek + ': ' + file.name);
@@ -133,12 +133,15 @@ export const folderMediaAudioScript = String.raw`
 		};
 		const update = () => {
 			const total = duration();
-			const progress = paintPosition(seekPending ?? player.currentTime, total);
-			seek.value = Math.round(progress * 1000);
+			const position = seekPending ?? player.currentTime;
+			paintPosition(position, total);
+			seek.max = total ?? 0;
+			seek.value = Math.min(position, total ?? 0);
 			seek.disabled = unavailable || !total;
 			if (reset) { reset.disabled = unavailable || (total !== undefined && file.startAt >= total); }
 			durationLabel.textContent = total ? timeLabel(total) : '–:––';
 			seek.setAttribute('aria-valuetext', clock.textContent);
+			renderSelection?.();
 			const paused = player.paused && !playRequested;
 			toggle.classList.toggle('is-playing', !paused);
 			const label = paused ? labels.play : labels.pause;
@@ -177,7 +180,7 @@ export const folderMediaAudioScript = String.raw`
 		};
 		seek.addEventListener('input', () => {
 			const total = duration();
-			if (total) { seekTo(Number(seek.value) / 1000 * total); }
+			if (total) { seekTo(Number(seek.value)); }
 		});
 		player.addEventListener('loadedmetadata', () => {
 			if (seekPending !== undefined) {
@@ -220,6 +223,7 @@ export const folderMediaAudioScript = String.raw`
 				if (!unavailable) { hint.classList.add('is-warning'); hint.textContent = message; }
 			},
 		});
+		const renderSelection = selection ? addAudioSelection(row, waveform, file.index, () => seekPending ?? player.currentTime, () => unavailable ? undefined : duration()) : undefined;
 		audioObserver.observe(controls);
 		update();
 	};
