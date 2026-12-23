@@ -6,15 +6,18 @@
 /** Playback and seek controls for the folder audio list, with one active track at a time. */
 export const folderMediaAudioScript = String.raw`
 	let playing;
+	let currentRow;
 	const visibleTracks = new Map();
 	const tracks = new WeakMap();
 	let decoding = false;
 
-	const timeLabel = seconds => {
-		const whole = Math.floor(seconds);
+	const timeLabel = (seconds, showMilliseconds = false) => {
+		const milliseconds = Math.floor(seconds * 1000);
+		const whole = Math.floor(milliseconds / 1000);
 		const minutes = Math.floor(whole / 60);
 		const secs = String(whole % 60).padStart(2, '0');
-		return minutes < 60 ? minutes + ':' + secs : Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0') + ':' + secs;
+		const label = minutes < 60 ? minutes + ':' + secs : Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0') + ':' + secs;
+		return showMilliseconds ? label + '.' + String(milliseconds % 1000).padStart(3, '0') : label;
 	};
 
 	const waveformCanvas = (peaks, color) => {
@@ -62,6 +65,7 @@ export const folderMediaAudioScript = String.raw`
 	const resetAudioRows = () => {
 		playing?.pause();
 		playing = undefined;
+		currentRow = undefined;
 		audioObserver.disconnect();
 		visibleTracks.clear();
 	};
@@ -71,8 +75,12 @@ export const folderMediaAudioScript = String.raw`
 		const toggle = make('button', 'track-toggle');
 		toggle.type = 'button';
 		const clock = make('span', 'track-clock');
+		const positionLabel = make('span');
+		const durationLabel = make('span');
+		clock.append(positionLabel, ' / ', durationLabel);
 		const waveform = make('div', 'waveform');
 		const played = make('div', 'played-waveform');
+		const playhead = make('div', 'waveform-playhead');
 		const seek = make('input', 'waveform-seek');
 		seek.type = 'range';
 		seek.min = 0;
@@ -90,18 +98,38 @@ export const folderMediaAudioScript = String.raw`
 		let seekPending;
 		let unavailable = false;
 		let playRequested = false;
+		let frame;
+		let lastPosition;
+		let lastTotal;
 		const duration = () => Number.isFinite(player.duration) && player.duration > 0 ? player.duration : waveformDuration;
+		const paintPosition = (position, total) => {
+			const progress = total ? Math.min(1, position / total) : 0;
+			if (position !== lastPosition || total !== lastTotal) {
+				waveform.style.setProperty('--played', (progress * 100) + '%');
+				positionLabel.textContent = timeLabel(position, true);
+				lastPosition = position;
+				lastTotal = total;
+			}
+			return progress;
+		};
+		const stopAnimation = () => {
+			if (frame !== undefined) { cancelAnimationFrame(frame); frame = undefined; }
+		};
+		const animate = () => {
+			frame = undefined;
+			if (playing !== player || player.paused || player.ended || !row.isConnected) { return; }
+			paintPosition(seekPending ?? player.currentTime, duration());
+			frame = requestAnimationFrame(animate);
+		};
 		const update = () => {
 			const total = duration();
-			const position = seekPending ?? player.currentTime;
-			const progress = total ? Math.min(1, position / total) : 0;
-			waveform.style.setProperty('--played', (progress * 100) + '%');
+			const progress = paintPosition(seekPending ?? player.currentTime, total);
 			seek.value = Math.round(progress * 1000);
 			seek.disabled = unavailable || !total;
-			clock.textContent = timeLabel(position) + ' / ' + (total ? timeLabel(total) : '–:––');
+			durationLabel.textContent = total ? timeLabel(total) : '–:––';
 			seek.setAttribute('aria-valuetext', clock.textContent);
 			const paused = player.paused && !playRequested;
-			toggle.textContent = paused ? '▶' : 'Ⅱ';
+			toggle.classList.toggle('is-playing', !paused);
 			const label = paused ? labels.play : labels.pause;
 			toggle.setAttribute('aria-label', label + ': ' + file.name);
 			toggle.title = label;
@@ -110,6 +138,8 @@ export const folderMediaAudioScript = String.raw`
 			playRequested = false;
 			unavailable = true;
 			toggle.disabled = true;
+			stopAnimation();
+			hint.classList.remove('is-warning');
 			hint.textContent = labels.audioUnavailable;
 			update();
 		};
@@ -142,9 +172,19 @@ export const folderMediaAudioScript = String.raw`
 			}
 			update();
 		});
-		for (const type of ['timeupdate', 'durationchange', 'seeking', 'play', 'pause', 'ended']) { player.addEventListener(type, update); }
+		player.addEventListener('playing', () => {
+			if (playing !== player) { player.pause(); return; }
+			if (currentRow !== row) {
+				currentRow?.classList.remove('is-current');
+				currentRow = row;
+				row.classList.add('is-current');
+			}
+			if (frame === undefined) { frame = requestAnimationFrame(animate); }
+		});
+		for (const type of ['pause', 'ended', 'waiting']) { player.addEventListener(type, stopAnimation); }
+		for (const type of ['timeupdate', 'durationchange', 'seeking', 'seeked', 'play', 'pause', 'ended']) { player.addEventListener(type, update); }
 		player.addEventListener('error', playbackFailed, { once: true });
-		waveform.append(played, seek);
+		waveform.append(played, playhead, seek);
 		controls.append(toggle, waveform, clock);
 		row.append(controls, hint, player);
 		tracks.set(controls, {
@@ -156,7 +196,9 @@ export const folderMediaAudioScript = String.raw`
 				waveform.classList.add('has-peaks');
 				update();
 			},
-			setWaveformError(message) { if (!unavailable) { hint.textContent = message; } },
+			setWaveformError(message) {
+				if (!unavailable) { hint.classList.add('is-warning'); hint.textContent = message; }
+			},
 		});
 		audioObserver.observe(controls);
 		update();

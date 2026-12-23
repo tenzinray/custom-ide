@@ -42,7 +42,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 		@IEditorService private readonly editors: IEditorService,
 		@ICommandService private readonly commands: ICommandService,
 	) {
-		const name = kind === 'image' ? localize('folderMedia.imageTabName', "Images") : localize('folderMedia.audioTab', "Audio: {0}", basename(currentFolder) || currentFolder.path);
+		const name = kind === 'image' ? localize('folderMedia.imageTabName', "Images") : localize('folderMedia.audioTabName', "Audio");
 		const viewType = `${FolderMediaEditorInput.typeId}.${kind}`;
 		const webview: IOverlayWebview = webviews.createWebviewOverlay({
 			providedViewType: viewType,
@@ -177,7 +177,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 		void this.webview.postMessage({
 			type: 'page', reset, status, loadLabel, loading: this.loading, done: this.failed || listing?.done === true,
 			folder: reset ? (this.folder.scheme === Schemas.file ? this.folder.fsPath : this.folder.path) : undefined,
-			files: listing?.files.slice(start).map((file, offset) => ({ index: start + offset, name: basename(file), path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString(), local: file.scheme === Schemas.file, nativeDrag: isNative && file.scheme === Schemas.file })) ?? [],
+			files: listing?.files.slice(start).map((file, offset) => ({ index: start + offset, name: basename(file), path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString(), resourcePath: file.scheme === Schemas.file ? file.fsPath : file.path, local: file.scheme === Schemas.file, nativeDrag: isNative && file.scheme === Schemas.file })) ?? [],
 		});
 	}
 

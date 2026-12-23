@@ -9,7 +9,6 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { webviewGenericCspSource } from '../../webview/common/webview.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
-
 import { folderMediaAudioScript } from './folderMediaAudioScript.js';
 import { folderMediaWaveformScript } from './folderMediaWaveformScript.js';
 
@@ -34,16 +33,16 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 <style nonce="${nonce}">
 	[hidden] { display: none !important; }
 	body { margin: 0; padding: 24px; color: var(--vscode-editor-foreground); font: var(--vscode-font-size) var(--vscode-font-family); }
-	h1 { font-size: 1.4em; margin: 0 0 12px; overflow-wrap: anywhere; }
 	header { margin-bottom: 16px; }
 	#folder-path { box-sizing: border-box; width: 100%; padding: 7px 10px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); }
 	#folder-path:focus { outline: 1px solid var(--vscode-focusBorder); }
 	#folder-error { color: var(--vscode-errorForeground); }
 	#folder-error:empty { display: none; }
 	#files { list-style: none; padding: 0; margin: 0; }
-	#files.image { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 16px; }
+	#files.image { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 14px; }
 	#files.audio { max-width: 820px; }
-	.audio li { padding: 12px 0; border-bottom: 1px solid var(--vscode-widget-border, transparent); }
+	.audio li { padding: 12px; border: 1px solid transparent; border-bottom-color: var(--vscode-widget-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); }
+	.audio li.is-current { background: var(--vscode-list-inactiveSelectionBackground); border-color: var(--vscode-contrastActiveBorder, transparent); }
 	.file, #more { border: 0; border-radius: var(--vscode-cornerRadius-small, 4px); font: inherit; cursor: pointer; }
 	.file { display: block; width: 100%; text-align: left; background: transparent; padding: 0; color: var(--vscode-textLink-foreground); }
 	.file:hover .name { text-decoration: underline; }
@@ -51,20 +50,27 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 	.name, .path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.path, #status, .fallback { color: var(--vscode-descriptionForeground); }
 	.path { margin-top: 2px; font-size: .9em; }
-	.thumbnail { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; margin-bottom: 8px; background: var(--vscode-sideBar-background); border-radius: var(--vscode-cornerRadius-small, 4px); overflow: hidden; }
+	.audio .path { font-size: .78em; color: color-mix(in srgb, var(--vscode-descriptionForeground) 80%, var(--vscode-editor-background)); }
+	.thumbnail { position: relative; display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 8px; background: var(--vscode-sideBar-background); border-radius: var(--vscode-cornerRadius-small, 4px); overflow: hidden; }
 	.thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 	.track-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 6px; }
-	.track-toggle { width: 32px; height: 32px; cursor: pointer; border: 0; border-radius: var(--vscode-cornerRadius-small, 4px); background: transparent; color: var(--vscode-editor-foreground); }
-	.track-toggle:hover { background: var(--vscode-toolbar-hoverBackground); }
+	.track-toggle { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; cursor: pointer; border: 1px solid var(--vscode-button-border, var(--vscode-descriptionForeground)); border-radius: 50%; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+	.track-toggle::before { content: ''; width: 12px; height: 12px; margin-left: 2px; background: currentColor; clip-path: polygon(14% 0, 100% 50%, 14% 100%); }
+	.track-toggle.is-playing::before { margin-left: 0; width: 11px; box-sizing: border-box; border-inline: 3px solid currentColor; background: transparent; clip-path: none; }
+	.track-toggle:hover { background: var(--vscode-button-secondaryHoverBackground); }
 	.track-toggle:disabled { opacity: .5; cursor: default; }
-	.track-toggle:focus-visible, .waveform:focus-within { outline: 1px solid var(--vscode-focusBorder); }
-	.track-clock { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--vscode-descriptionForeground); }
-	.track-hint { margin-left: 42px; }
+	.track-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+	.track-clock { min-width: 16ch; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--vscode-descriptionForeground); }
+	.track-hint { margin-left: 42px; font-size: .8em; }
+	.track-hint.is-warning { color: var(--vscode-editorWarning-foreground); }
 	.track-hint:empty { display: none; }
 	.waveform { position: relative; height: 44px; color: var(--vscode-descriptionForeground); border-radius: var(--vscode-cornerRadius-small, 4px); }
 	.waveform canvas, .played-waveform, .waveform-seek { position: absolute; inset: 0; width: 100%; height: 100%; }
 	.waveform:not(.has-peaks)::before, .waveform:not(.has-peaks) .played-waveform::before { content: ''; position: absolute; inset: calc(50% - 1px) 0; background: currentColor; }
 	.played-waveform { color: var(--vscode-textLink-foreground); clip-path: inset(0 calc(100% - var(--played, 0%)) 0 0); }
+	.waveform-playhead { position: absolute; inset: 3px auto 3px clamp(0px, var(--played, 0%), calc(100% - 1px)); width: 1px; background: var(--vscode-textLink-foreground); pointer-events: none; visibility: hidden; }
+	.is-current .waveform-playhead, .waveform:has(.waveform-seek:focus-visible) .waveform-playhead { visibility: visible; }
+	.waveform:has(.waveform-seek:focus-visible) .waveform-playhead { width: 2px; }
 	.waveform-seek { opacity: 0; margin: 0; cursor: pointer; }
 	.waveform-seek:disabled { cursor: default; }
 	footer { margin-top: 20px; }
@@ -75,7 +81,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 </head>
 <body>
 <header>
-	${kind === 'image' ? `<form id="folder-form"><input id="folder-path" type="text" aria-label="${escape(localize('folderMedia.folderPath', "Folder Path"))}" title="${escape(localize('folderMedia.folderPathHelp', "Enter a folder path and press Enter"))}" spellcheck="false"></form><p id="folder-error" role="alert"></p>` : `<h1>${escape(title)}</h1>`}
+	<form id="folder-form"><input id="folder-path" type="text" aria-label="${escape(localize('folderMedia.folderPath', "Folder Path"))}" title="${escape(localize('folderMedia.folderPathHelp', "Enter a folder path and press Enter"))}" spellcheck="false"></form>
+	<p id="folder-error" role="alert"></p>
 	<p id="status" role="status">${escape(localize('folderMedia.scanning', "Scanning folders…"))}</p>
 </header>
 <ul id="files" class="${kind}"></ul>
@@ -136,7 +143,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 			open.append(thumbnail);
 		}
 		open.append(make('span', 'name', file.name));
-		if (file.path !== file.name) { open.append(make('span', 'path', file.path)); }
+		if (file.path !== file.name || !isImage) { open.append(make('span', 'path', !isImage ? file.resourcePath : file.path)); }
 		row.append(open);
 		if (!isImage) { addAudioTrack(row, file); }
 		files.append(row);
