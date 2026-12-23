@@ -45,9 +45,9 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	#decision-error:empty { display: none; }
 	.media-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 	.media-action { font: inherit; font-size: .9em; cursor: pointer; padding: 4px 8px; border-radius: var(--vscode-cornerRadius-small, 4px); border: 1px solid transparent; }
-	.media-action[aria-pressed="false"] { opacity: .78; }
-	.media-action:hover, .media-action[aria-pressed="true"] { opacity: 1; }
-	.media-action[aria-pressed="true"] { border-color: currentColor; box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
+	.media-action[aria-pressed="false"] { background-color: color-mix(in srgb, var(--action-color) 20%, transparent); color: var(--vscode-editor-foreground); }
+	.media-action:hover { border-color: currentColor; }
+	.media-action[aria-pressed="true"] { background-color: var(--action-color); color: var(--action-foreground); border-color: currentColor; box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
 	.curated-title { margin: 0 0 8px; font-size: 1.3em; overflow-wrap: anywhere; }
 	.curated-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); }
 	#folder-path, #media-search { box-sizing: border-box; width: 100%; padding: 7px 10px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); }
@@ -229,10 +229,10 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 			for (const action of actions) {
 				const button = make('button', 'media-action', action.label);
 				button.type = 'button';
-				button.style.backgroundColor = action.color;
+				button.style.setProperty('--action-color', action.color);
 				const channels = [1, 3, 5].map(start => parseInt(action.color.slice(start, start + 2), 16) / 255);
 				const [r, g, b] = channels.map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
-				button.style.color = .2126 * r + .7152 * g + .0722 * b > .179 ? '#000' : '#fff';
+				button.style.setProperty('--action-foreground', .2126 * r + .7152 * g + .0722 * b > .179 ? '#000' : '#fff');
 				button.addEventListener('click', () => vscode.postMessage({ type: 'decision', index: file.index, response: action.value }));
 				buttons.set(action.value, button);
 				controls.append(button);
