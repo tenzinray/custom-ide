@@ -12,7 +12,7 @@ import { changePiChatOpenAIAccount, getPiChatOpenAIAccounts } from './PiChatOpen
 import { fetchPiChatOpenAILimits } from './PiChatOpenAILimitsService.js';
 import { registerPiChatSpeakCommands } from './PiChatSpeakService.js';
 import { getPiChatContextUsage } from './PiChatContextUsageService.js';
-import { cancelPiChatPrompt, createPiChatSession, disposePiChatRuns, pollPiChatTurn, queuePiChatPrompt, renamePiChatSession, restorePiChatDraft, sendPiChatPromptNow, startPiChatTurn, stopPiChatTurn } from './PiChatRunService.js';
+import { cancelPiChatPrompt, createPiChatSession, disposePiChatRuns, getPiChatReasoning, pollPiChatTurn, queuePiChatPrompt, renamePiChatSession, restorePiChatDraft, sendPiChatPromptNow, startPiChatTurn, stopPiChatTurn } from './PiChatRunService.js';
 
 const script = join(__dirname, '..', 'siri-tts.sh');
 let generation = 0;
@@ -87,6 +87,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.restoreDraft', restorePiChatDraft));
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.renameSession', renamePiChatSession));
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.startTurn', startPiChatTurn));
+	context.subscriptions.push(vscode.commands.registerCommand('piChat.reasoning', getPiChatReasoning));
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.pollTurn', pollPiChatTurn));
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.openAILimits', fetchPiChatOpenAILimits));
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.contextUsage', getPiChatContextUsage));

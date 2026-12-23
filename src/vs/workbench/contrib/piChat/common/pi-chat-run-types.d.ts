@@ -36,6 +36,11 @@ export interface PiChatRunSnapshot {
 	readonly queued: PiChatQueuedPrompt[];
 }
 
+export interface PiChatReasoning {
+	readonly level: string;
+	readonly levels: readonly string[];
+}
+
 export interface PiChatCreatedSession {
 	readonly id: string;
 	readonly sessionFile: string;

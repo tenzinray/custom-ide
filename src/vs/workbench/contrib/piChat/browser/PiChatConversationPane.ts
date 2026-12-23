@@ -49,6 +49,7 @@ import { PiChatModelService } from './PiChatModelService.js';
 import { isPiChatDragEvent } from './PiChatGroupDropTarget.js';
 import { PiChatRepoPickerContainer } from './PiChatRepoPickerContainer.js';
 import { PiChatFooterControls, renderPiChatFooter } from './footer/PiChatConversationFooter.js';
+import { PiChatReasoningService } from './PiChatReasoningService.js';
 import { renderPiChatHeader } from './header/PiChatConversationHeader.js';
 import './media/piChat.css';
 
@@ -77,6 +78,7 @@ export class PiChatConversationPane extends Disposable {
 	private readonly footerControls = this._register(new MutableDisposable<PiChatFooterControls>());
 	private sending = false;
 	private readonly workingStatus = new PiChatWorkingStatus();
+	private readonly reasoning: PiChatReasoningService;
 	private readonly modelsForSession = new Map<string, string>();
 	private models: string[] = [];
 	private defaultModel: string | undefined;
@@ -94,6 +96,7 @@ export class PiChatConversationPane extends Disposable {
 		this.loader = instantiationService.createInstance(PiChatSessionLoadService);
 		this.fileLinks = instantiationService.createInstance(PiChatFileLinkService);
 		this.commands = instantiationService.invokeFunction(accessor => accessor.get(ICommandService));
+		this.reasoning = new PiChatReasoningService(this.commands);
 		this.selection = instantiationService.invokeFunction(accessor => accessor.get(IPiChatSelectionService));
 		this.inputCache = instantiationService.createInstance(PiChatInputCacheService);
 		this.copy = new PiChatMessageCopy(text => clipboardService.writeText(text));
@@ -183,6 +186,7 @@ export class PiChatConversationPane extends Disposable {
 	clearDraft(): void {
 		if (!this.summary?.isDraft || this.sending) { return; }
 		++this.requestId;
+		this.reasoning.clear(this.summary.id);
 		this.summary = undefined;
 		this.history = undefined;
 		this.queued = [];
@@ -212,8 +216,11 @@ export class PiChatConversationPane extends Disposable {
 		try {
 			const history = await this.loader.loadSession(summary);
 			if (request !== this.requestId || this._store.isDisposed) { return; }
+			const previousModel = this.getModelName(summary);
 			this.history = history;
 			this.renderHeader();
+			if (previousModel !== this.getModelName(summary)) { this.renderFooter(); }
+			else if (!summary.isDraft) { this.refreshReasoning(summary); }
 			void this.loadContextUsage(summary, request, history);
 			const snapshot = await this.commands.executeCommand<PiChatRunSnapshot>('piChat.pollTurn', summary.id, 0);
 			if (request !== this.requestId || this._store.isDisposed) { return; }
@@ -249,14 +256,29 @@ export class PiChatConversationPane extends Disposable {
 		} catch { /* A missing or unreadable model leaves context unknown; conversation stays available. */ }
 	}
 
+	private getModelName(summary: PiChatSessionSummary | undefined): string | undefined {
+		const savedModel = this.history?.modelName;
+		return (summary && this.modelsForSession.get(summary.id)) || (savedModel && savedModel !== 'Unknown model' ? savedModel : this.defaultModel);
+	}
+
+	private refreshReasoning(summary: PiChatSessionSummary): void {
+		const controls = this.footerControls.value;
+		if (!controls) { return; }
+		void this.reasoning.load(summary, this.getModelName(summary), reasoning => {
+			if (this.footerControls.value === controls) { controls.setReasoning(reasoning); }
+		});
+	}
+
 	private renderFooter(): void {
 		const summary = this.summary;
-		const savedModel = this.history?.modelName;
-		const model = (summary && this.modelsForSession.get(summary.id)) || (savedModel && savedModel !== 'Unknown model' ? savedModel : this.defaultModel);
-		this.footerControls.value = renderPiChatFooter(this.footer, summary, model, this.models, this.inputCache, value => {
-			if (this.summary) { this.modelsForSession.set(this.summary.id, value); }
-			else { this.defaultModel = value; }
-		}, text => this.send(text), async () => {
+		this.footerControls.value = renderPiChatFooter(this.footer, summary, this.getModelName(summary), this.models, this.inputCache, value => {
+			if (summary) {
+				this.modelsForSession.set(summary.id, value);
+				this.reasoning.clear(summary.id);
+				this.footerControls.value?.setReasoning(undefined);
+				this.refreshReasoning(summary);
+			} else { this.defaultModel = value; }
+		}, level => { if (summary) { this.reasoning.select(summary.id, level); } }, text => this.send(text), async () => {
 			if (!summary) { return; }
 			this.logService.info('[Pi Chat] Stop turn command requested', { id: summary.id });
 			try {
@@ -275,6 +297,7 @@ export class PiChatConversationPane extends Disposable {
 		}, this.speech, this.configuration, this.logService, joinPath(this.paths.userHome({ preferLocal: true }), 'Documents', 'VSCode'), id => { void this.accounts.change(id); }, this.contextViews);
 		this.footerControls.value.setAccounts(this.accounts.state);
 		this.footerControls.value.setBusy(this.sending);
+		if (summary && (this.history || summary.isDraft)) { this.refreshReasoning(summary); }
 	}
 
 	private hasSelectedText(): boolean {
@@ -351,9 +374,10 @@ export class PiChatConversationPane extends Disposable {
 		try {
 			if (!this.history) { this.history = await this.loader.loadSession(summary); }
 			if (request !== this.requestId || this._store.isDisposed) { return; }
-			const modelName = this.modelsForSession.get(summary.id) ?? (this.history?.modelName !== 'Unknown model' ? this.history?.modelName : this.defaultModel);
+			const modelName = this.getModelName(summary);
+			const reasoningLevel = this.reasoning.get(summary.id);
 			this.logService.info('[Pi Chat] Start turn command requested', { id: summary.id, request, modelName });
-			await this.commands.executeCommand('piChat.startTurn', summary.id, summary.sessionFile.fsPath, summary.repoPath, text, modelName || undefined);
+			await this.commands.executeCommand('piChat.startTurn', summary.id, summary.sessionFile.fsPath, summary.repoPath, text, modelName, reasoningLevel);
 			this.logService.info('[Pi Chat] Start turn command accepted', { id: summary.id, request });
 			if (request !== this.requestId || this._store.isDisposed) { return; }
 			this.liveStart = this.history?.messages.length ?? 0;
@@ -404,8 +428,10 @@ export class PiChatConversationPane extends Disposable {
 					void this.loadContextUsage(updated, request, this.history);
 					this.inputCache.setQueued(summary.id, []);
 					this.sending = false;
+					this.reasoning.clear(summary.id);
 					this.turnState.fire('completed');
 					this.footerControls.value?.setBusy(false);
+					this.refreshReasoning(updated);
 					this.render();
 					this.selection.updateSession(updated);
 					void this.openAILimits.refresh();

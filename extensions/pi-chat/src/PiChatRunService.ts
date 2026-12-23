@@ -7,7 +7,8 @@ import * as vscode from 'vscode';
 import { open, realpath, stat } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { createAgentSession, getAgentDir, hasTrustRequiringProjectResources, ModelRuntime, ProjectTrustStore, SessionManager, SettingsManager, type AgentSession, type AgentSessionEvent, type ContextUsage } from '@earendil-works/pi-coding-agent';
-import type { PiChatCreatedSession, PiChatQueuedPrompt, PiChatRunEvent, PiChatRunSnapshot } from '../../../src/vs/workbench/contrib/piChat/common/pi-chat-run-types.js';
+import { clampThinkingLevel, getSupportedThinkingLevels, type ModelThinkingLevel } from '@earendil-works/pi-ai';
+import type { PiChatCreatedSession, PiChatQueuedPrompt, PiChatReasoning, PiChatRunEvent, PiChatRunSnapshot } from '../../../src/vs/workbench/contrib/piChat/common/pi-chat-run-types.js';
 import { PiChatSteeringQueue } from './PiChatSteeringQueue.js';
 
 interface Run {
@@ -65,13 +66,46 @@ export async function checkSessionFile(id: string, file: string, cwd: string): P
 	return path;
 }
 
+function loadProjectSettings(cwd: string, agentDir = getAgentDir()): SettingsManager {
+	const settings = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+	const savedTrust = new ProjectTrustStore(agentDir).get(cwd);
+	settings.setProjectTrusted(!hasTrustRequiringProjectResources(cwd) || (savedTrust ?? settings.getDefaultProjectTrust() === 'always'));
+	return settings;
+}
+
+function findModel(runtime: ModelRuntime, modelName: string) {
+	const slash = modelName.indexOf('/');
+	return slash > 0 ? runtime.getModel(modelName.slice(0, slash), modelName.slice(slash + 1)) : undefined;
+}
+
+/** Inspect the live session or its saved branch without loading agent extensions. */
+export async function getPiChatReasoning(id: string, file: string, cwd: string, modelName?: string): Promise<PiChatReasoning | undefined> {
+	const run = runs.get(id) ?? await opening.get(id);
+	if (run) {
+		const { session } = run;
+		const model = modelName ? findModel(run.modelRuntime, modelName) : session.model;
+		if (!model) { return undefined; }
+		const level = session.supportsThinking() ? session.thinkingLevel : loadProjectSettings(session.sessionManager.getCwd()).getDefaultThinkingLevel() ?? 'medium';
+		return { levels: getSupportedThinkingLevels(model), level: clampThinkingLevel(model, level) };
+	}
+	const manager = SessionManager.open(await checkSessionFile(id, file, cwd));
+	const settings = loadProjectSettings(manager.getCwd());
+	const runtime = await ModelRuntime.create();
+	const savedModel = manager.buildSessionContext().model;
+	const provider = savedModel?.provider ?? settings.getDefaultProvider();
+	const modelId = savedModel?.modelId ?? settings.getDefaultModel();
+	const model = modelName ? findModel(runtime, modelName) : provider && modelId ? runtime.getModel(provider, modelId) : undefined;
+	if (!model) { return undefined; }
+	const savedLevel = manager.getBranch().findLast(entry => entry.type === 'thinking_level_change')?.thinkingLevel;
+	const level = savedLevel as ModelThinkingLevel | undefined ?? settings.getDefaultThinkingLevel() ?? 'medium';
+	return { levels: getSupportedThinkingLevels(model), level: clampThinkingLevel(model, level) };
+}
+
 async function openSession(id: string | undefined, file: string | undefined, cwd: string): Promise<Run> {
 	console.info('[Pi Chat] Opening session', { id, hasFile: !!file, cwd });
 	checkWorkspaceTrust();
 	const agentDir = getAgentDir();
-	const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
-	const savedTrust = new ProjectTrustStore(agentDir).get(cwd);
-	settingsManager.setProjectTrusted(!hasTrustRequiringProjectResources(cwd) || (savedTrust ?? settingsManager.getDefaultProjectTrust() === 'always'));
+	const settingsManager = loadProjectSettings(cwd, agentDir);
 	const manager = file ? SessionManager.open(await checkSessionFile(id!, file, cwd)) : SessionManager.create(cwd, undefined, id ? { id } : undefined);
 	const modelRuntime = await ModelRuntime.create();
 	const { session } = await createAgentSession({ cwd, agentDir, sessionManager: manager, settingsManager, modelRuntime });
@@ -193,7 +227,7 @@ function forward(event: AgentSessionEvent, run: Run, turn: { index: number; inpu
 }
 
 /** Start a turn without blocking the command channel; pollTurn reads the event stream. */
-export async function startPiChatTurn(id: string, file: string, cwd: string, text: string, modelName?: string): Promise<void> {
+export async function startPiChatTurn(id: string, file: string, cwd: string, text: string, modelName?: string, reasoningLevel?: string): Promise<void> {
 	console.info('[Pi Chat] Start turn requested', { id, cwd, modelName, textLength: typeof text === 'string' ? text.length : undefined });
 	checkWorkspaceTrust();
 	if (typeof text !== 'string' || !text.trim() || text.length > 20_000) { throw new Error('Enter a message under 20,000 characters.'); }
@@ -219,10 +253,14 @@ export async function startPiChatTurn(id: string, file: string, cwd: string, tex
 		try {
 			console.info('[Pi Chat] Turn worker started', { id, sessionId: run.session.sessionId });
 			if (modelName) {
-				const slash = modelName.indexOf('/');
-				const model = run.modelRuntime.getModel(modelName.slice(0, slash), modelName.slice(slash + 1));
-				if (!model || slash < 1) { throw new Error('Selected Pi model is not available.'); }
+				const model = findModel(run.modelRuntime, modelName);
+				if (!model) { throw new Error('Selected Pi model is not available.'); }
 				if (run.session.model?.provider !== model.provider || run.session.model.id !== model.id) { await run.session.setModel(model); }
+			}
+			if (reasoningLevel !== undefined) {
+				const level = run.session.getAvailableThinkingLevels().find(level => level === reasoningLevel);
+				if (!level) { throw new Error(vscode.l10n.t('The selected reasoning level is not available for this Pi model.')); }
+				run.session.setThinkingLevel(level);
 			}
 			let nextPrompt: string | undefined = text;
 			while (nextPrompt) {
