@@ -103,7 +103,7 @@ export const folderMediaAudioScript = String.raw`
 		let lastPosition;
 		let lastTotal;
 		clock.draggable = true;
-		clock.addEventListener('dragstart', event => dragFile(event, file, timeLabel(seekPending ?? player.currentTime, true)));
+		clock.addEventListener('dragstart', event => dragGalleryResource(event, file, timeLabel(seekPending ?? player.currentTime, true)));
 		const duration = () => Number.isFinite(player.duration) && player.duration > 0 ? player.duration : waveformDuration;
 		const reset = file.startAt === undefined ? undefined : make('button', 'track-reset', '↶');
 		if (reset) {

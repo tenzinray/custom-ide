@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { DataTransfers } from '../../../../base/browser/dnd.js';
 import { escape } from '../../../../base/common/strings.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
@@ -13,6 +12,7 @@ import { FolderMediaKind } from '../common/folderMediaScan.js';
 import { folderMediaAudioSelectionScript } from './folderMediaAudioSelectionScript.js';
 import { folderMediaAudioScript } from './folderMediaAudioScript.js';
 import { folderMediaWaveformScript } from './folderMediaWaveformScript.js';
+import { galleryResourceDragScript } from './galleryResourceDragScript.js';
 
 export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: CuratedMedia, showDecisions = false): string {
 	const nonce = generateUuid();
@@ -196,16 +196,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		return node;
 	};
 
-	const dragFile = (event, file, position) => {
-		vscode.postMessage({ type: 'drag', index: file.index, position });
-		if (file.nativeDrag) {
-			event.preventDefault();
-			return;
-		}
-		event.dataTransfer.clearData();
-		event.dataTransfer.effectAllowed = 'copy';
-		event.dataTransfer.setData(${JSON.stringify(DataTransfers.RESOURCES)}, JSON.stringify([file.resource]));
-	};
+	${galleryResourceDragScript}
 
 	${kind === 'audio' ? folderMediaWaveformScript + folderMediaAudioScript + folderMediaAudioSelectionScript : ''}
 
@@ -219,7 +210,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		open.type = 'button';
 		open.title = file.path;
 		open.draggable = true;
-		open.addEventListener('dragstart', event => dragFile(event, file));
+		open.addEventListener('dragstart', event => dragGalleryResource(event, file));
 		open.addEventListener('click', () => vscode.postMessage({ type: 'open', index: file.index }));
 		if (isImage) {
 			const thumbnail = make('span', 'thumbnail');

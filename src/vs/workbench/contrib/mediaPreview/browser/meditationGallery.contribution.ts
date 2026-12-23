@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Codicon } from '../../../../base/common/codicons.js';
+import { isNative } from '../../../../base/common/platform.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -21,6 +22,8 @@ import { VIEW_ID } from '../../files/common/files.js';
 import { asWebviewUri, webviewGenericCspSource } from '../../webview/common/webview.js';
 import { IWebviewWorkbenchService } from '../../webviewPanel/browser/webviewWorkbenchService.js';
 import { isMeditationGalleryRepo, meditationCategories, meditationGalleryContext, openMeditationGalleryCommand, readMeditationGallery } from '../common/meditationGallery.js';
+import { FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID } from '../common/mediaPreview.js';
+import { galleryResourceDragScript } from './galleryResourceDragScript.js';
 
 registerAction2(class extends Action2 {
 	constructor() {
@@ -46,11 +49,12 @@ registerAction2(class extends Action2 {
 		const title = localize('meditationGallery.title', "Meditation Gallery");
 		const editor = webviews.openWebview({ title, options: {}, contentOptions: { localResourceRoots: [repo], allowScripts: true }, extension: undefined }, 'meditationGallery', title, undefined, { group: ACTIVE_GROUP });
 		const listener = editor.webview.onMessage(({ message }) => {
-			if ((message?.type !== 'open' && message?.type !== 'reveal-folder') || !Number.isInteger(message.index)) { return; }
+			if (!Number.isInteger(message?.index)) { return; }
 			const entry = entries[message.index];
 			if (!entry) { return; }
-			if (message.type === 'open' && entry.script) { void editors.openEditor({ resource: entry.script, options: { pinned: true } }); }
-			else { void commands.executeCommand(REVEAL_IN_EXPLORER_COMMAND_ID, entry.folder); }
+			if (message.type === 'drag' && isNative) { void commands.executeCommand(FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, entry.folder); }
+			else if (message.type === 'open' && entry.script) { void editors.openEditor({ resource: entry.script, options: { pinned: true } }); }
+			else if (message.type === 'open' || message.type === 'reveal-folder') { void commands.executeCommand(REVEAL_IN_EXPLORER_COMMAND_ID, entry.folder); }
 		});
 		const dispose = editor.onWillDispose(() => { listener.dispose(); dispose.dispose(); });
 		editor.webview.setHtml(galleryHtml(entries));
@@ -67,7 +71,7 @@ function galleryHtml(entries: Awaited<ReturnType<typeof readMeditationGallery>>)
 		reveal: localize('meditationGallery.revealFolder', "Reveal Folder in Explorer"),
 		empty: localize('meditationGallery.empty', "No meditations in this category."),
 	};
-	const data = JSON.stringify({ labels, categories: ['all', ...meditationCategories], entries: entries.map(({ category, name, cover }) => ({ category, name, url: cover ? asWebviewUri(cover).toString() : undefined })) }).replace(/</g, '\\u003c');
+	const data = JSON.stringify({ labels, categories: ['all', ...meditationCategories], entries: entries.map(({ category, name, cover, folder }, index) => ({ index, category, name, url: cover ? asWebviewUri(cover).toString() : undefined, resource: folder.toString(), nativeDrag: isNative })) }).replace(/</g, '\\u003c');
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webviewGenericCspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'">
@@ -98,6 +102,7 @@ li { position: relative; }
 <template id="folder-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 13.5v-10h5l1.5 2h6.5v8z"/></svg></template>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
+${galleryResourceDragScript}
 const { labels, categories, entries } = ${data};
 const saved = vscode.getState();
 let category = categories.includes(saved?.category) ? saved.category : 'all';
@@ -120,12 +125,14 @@ entries.forEach((entry, index) => {
   const button = make('button');
   button.className = 'open-meditation';
   button.type = 'button';
+  button.draggable = true;
+  button.addEventListener('dragstart', event => dragGalleryResource(event, entry));
   const cover = make('span');
   cover.className = 'cover';
   const placeholder = () => { const icon = make('span', '♪'); icon.className = 'placeholder'; icon.setAttribute('aria-hidden', 'true'); cover.replaceChildren(icon); };
   if (entry.url) {
     const image = make('img');
-    image.loading = 'lazy'; image.alt = ''; image.src = entry.url;
+    image.loading = 'lazy'; image.alt = ''; image.draggable = false; image.src = entry.url;
     image.addEventListener('error', placeholder, { once: true }); cover.append(image);
   } else { placeholder(); }
   const name = make('span', entry.name);
