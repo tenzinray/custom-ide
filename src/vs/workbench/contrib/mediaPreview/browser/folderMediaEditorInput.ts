@@ -17,6 +17,7 @@ import { FileType, IFileService } from '../../../../platform/files/common/files.
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IUntypedEditorInput } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
+import { IEditorResolverService } from '../../../services/editor/common/editorResolverService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IOverlayWebview, IWebviewService } from '../../webview/browser/webview.js';
 import { asWebviewUri } from '../../webview/common/webview.js';
@@ -48,6 +49,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 		@IFileService private readonly fileService: IFileService,
 		@IEditorService private readonly editors: IEditorService,
 		@ICommandService private readonly commands: ICommandService,
+		@IEditorResolverService editorResolver: IEditorResolverService,
 	) {
 		const name = kind === 'image' ? localize('folderMedia.imageTabName', "Images") : localize('folderMedia.audioTabName', "Audio");
 		const curatedFiles = curated?.files.map(file => URI.file(curatedMediaFilePath(file)));
@@ -102,7 +104,8 @@ export class FolderMediaEditorInput extends WebviewInput {
 			} else if (message?.type === 'open') {
 				const file = this.getDisplayedFile(message.index);
 				if (file) {
-					const override = this.kind === 'image' ? IMAGE_PREVIEW_EDITOR_ID : AUDIO_PREVIEW_EDITOR_ID;
+					const override = this.kind === 'image' ? IMAGE_PREVIEW_EDITOR_ID
+						: editorResolver.getEditors(file).find(editor => editor.id === 'audiolens.audioPreview')?.id ?? AUDIO_PREVIEW_EDITOR_ID;
 					void this.editors.openEditor({ resource: file, options: { override, pinned: true } });
 				}
 			}
