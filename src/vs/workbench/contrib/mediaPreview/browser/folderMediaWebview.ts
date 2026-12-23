@@ -10,9 +10,16 @@ import { localize } from '../../../../nls.js';
 import { webviewGenericCspSource } from '../../webview/common/webview.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
 
+import { folderMediaAudioScript } from './folderMediaAudioScript.js';
+import { folderMediaWaveformScript } from './folderMediaWaveformScript.js';
+
 export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 	const nonce = generateUuid();
 	const labels = JSON.stringify({
+		play: localize('folderMedia.play', "Play"),
+		pause: localize('folderMedia.pause', "Pause"),
+		seek: localize('folderMedia.seek', "Seek"),
+		waveformTooLarge: localize('folderMedia.waveformTooLarge', "File exceeds the waveform preview limit."),
 		waveformUnavailable: localize('folderMedia.noWaveform', "Waveform unavailable"),
 		imageUnavailable: localize('folderMedia.noImage', "Image preview unavailable"),
 		audioUnavailable: localize('folderMedia.noAudio', "This audio could not be played."),
@@ -46,10 +53,20 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 	.path { margin-top: 2px; font-size: .9em; }
 	.thumbnail { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; margin-bottom: 8px; background: var(--vscode-sideBar-background); border-radius: var(--vscode-cornerRadius-small, 4px); overflow: hidden; }
 	.thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-	.waveform { display: grid; align-items: center; min-height: 40px; margin: 6px 0; color: var(--vscode-textLink-foreground); }
-	canvas { width: 100%; height: 40px; }
-	audio { display: block; max-width: 100%; }
-	body.vscode-dark audio, body.vscode-high-contrast audio { color-scheme: dark; }
+	.track-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 6px; }
+	.track-toggle { width: 32px; height: 32px; cursor: pointer; border: 0; border-radius: var(--vscode-cornerRadius-small, 4px); background: transparent; color: var(--vscode-editor-foreground); }
+	.track-toggle:hover { background: var(--vscode-toolbar-hoverBackground); }
+	.track-toggle:disabled { opacity: .5; cursor: default; }
+	.track-toggle:focus-visible, .waveform:focus-within { outline: 1px solid var(--vscode-focusBorder); }
+	.track-clock { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--vscode-descriptionForeground); }
+	.track-hint { margin-left: 42px; }
+	.track-hint:empty { display: none; }
+	.waveform { position: relative; height: 44px; color: var(--vscode-descriptionForeground); border-radius: var(--vscode-cornerRadius-small, 4px); }
+	.waveform canvas, .played-waveform, .waveform-seek { position: absolute; inset: 0; width: 100%; height: 100%; }
+	.waveform:not(.has-peaks)::before, .waveform:not(.has-peaks) .played-waveform::before { content: ''; position: absolute; inset: calc(50% - 1px) 0; background: currentColor; }
+	.played-waveform { color: var(--vscode-textLink-foreground); clip-path: inset(0 calc(100% - var(--played, 0%)) 0 0); }
+	.waveform-seek { opacity: 0; margin: 0; cursor: pointer; }
+	.waveform-seek:disabled { cursor: default; }
 	footer { margin-top: 20px; }
 	#more { padding: 6px 12px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
 	#more:hover { background: var(--vscode-button-secondaryHoverBackground); }
@@ -77,11 +94,6 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 		folderError.textContent = '';
 		vscode.postMessage({ type: 'folder', path: folder.value });
 	});
-	const waves = new Map();
-	let decoding = false;
-	let playing;
-	let decoder;
-	const maxWaveformBytes = 8 * 1024 * 1024;
 
 	const make = (tag, cls, text) => {
 		const node = document.createElement(tag);
@@ -90,77 +102,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 		return node;
 	};
 
-	const readWaveformSource = async url => {
-		const response = await fetch(url);
-		if (!response.ok || !response.body) { throw new Error('Cannot read audio'); }
-		const reader = response.body.getReader();
-		try {
-			if (Number(response.headers.get('content-length')) > maxWaveformBytes) { throw new Error('Waveform size limit'); }
-			let size = 0;
-			const chunks = [];
-			while (true) {
-				const { done, value } = await reader.read();
-				if (done) { break; }
-				size += value.byteLength;
-				if (size > maxWaveformBytes) { throw new Error('Waveform size limit'); }
-				chunks.push(value);
-			}
-			const bytes = new Uint8Array(size);
-			let offset = 0;
-			for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-			return bytes.buffer;
-		} finally { void reader.cancel().catch(() => {}); }
-	};
-
-	const drawWaveform = (canvas, audio) => {
-		const context = canvas.getContext('2d');
-		const { width, height } = canvas;
-		const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
-		context.fillStyle = getComputedStyle(canvas).color;
-		for (let bar = 0; bar < width / 3; bar++) {
-			const start = Math.floor(bar * 3 * audio.length / width);
-			const end = Math.min(audio.length, Math.ceil((bar + 1) * 3 * audio.length / width));
-			let peak = 0;
-			for (const channel of channels) {
-				for (let i = start; i < end; i++) { peak = Math.max(peak, Math.abs(channel[i])); }
-			}
-			const size = Math.min(height, Math.max(1, peak * height));
-			context.fillRect(bar * 3, (height - size) / 2, 2, size);
-		}
-	};
-
-	const decodeVisible = async () => {
-		if (decoding) { return; }
-		decoding = true;
-		try {
-			for (const [host, wave] of waves) {
-				waves.delete(host);
-				if (!host.isConnected) { continue; }
-				observer.unobserve(host);
-				try {
-					const source = await readWaveformSource(wave);
-					decoder ??= new OfflineAudioContext(1, 1, 8000);
-					const audio = await decoder.decodeAudioData(source);
-					const canvas = make('canvas');
-					canvas.width = 600;
-					canvas.height = 40;
-					canvas.setAttribute('aria-hidden', 'true');
-					if (!host.isConnected) { continue; }
-					host.append(canvas);
-					drawWaveform(canvas, audio);
-				} catch { host.append(make('span', 'fallback', labels.waveformUnavailable)); }
-			}
-		} finally { decoding = false; }
-	};
-
-	const urls = new WeakMap();
-	const observer = new IntersectionObserver(entries => {
-		for (const { target, isIntersecting } of entries) {
-			if (isIntersecting) { waves.set(target, urls.get(target)); }
-			else { waves.delete(target); }
-		}
-		void decodeVisible();
-	});
+	${kind === 'audio' ? folderMediaWaveformScript + folderMediaAudioScript : ''}
 
 	const addFile = file => {
 		if (file.index < files.children.length) { return; }
@@ -190,21 +132,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 		open.append(make('span', 'name', file.name));
 		if (file.path !== file.name) { open.append(make('span', 'path', file.path)); }
 		row.append(open);
-		if (!isImage) {
-			const host = make('div', 'waveform');
-			urls.set(host, file.url);
-			const player = make('audio');
-			player.controls = true;
-			player.preload = 'none';
-			player.setAttribute('aria-label', file.path);
-			player.addEventListener('play', () => {
-				if (playing !== player) { playing?.pause(); playing = player; }
-			});
-			player.addEventListener('error', () => row.append(make('span', 'fallback', labels.audioUnavailable)), { once: true });
-			player.src = file.url;
-			row.append(host, player);
-			observer.observe(host);
-		}
+		if (!isImage) { addAudioTrack(row, file); }
 		files.append(row);
 	};
 
@@ -212,8 +140,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 		if (data?.type === 'folder-error' && folderError) { folderError.textContent = data.message; return; }
 		if (data?.type !== 'page') { return; }
 		if (data.reset) {
-			observer.disconnect();
-			waves.clear();
+			if (!isImage) { resetAudioRows(); }
 			files.replaceChildren();
 			if (folder) { folder.value = data.folder; folderError.textContent = ''; }
 		}
