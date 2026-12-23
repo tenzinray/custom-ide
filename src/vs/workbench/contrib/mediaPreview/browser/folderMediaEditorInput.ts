@@ -21,7 +21,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IOverlayWebview, IWebviewService } from '../../webview/browser/webview.js';
 import { asWebviewUri } from '../../webview/common/webview.js';
 import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
-import { CuratedMedia, folderMediaLimit } from '../common/curatedMedia.js';
+import { CuratedMedia, curatedMediaFilePath, folderMediaLimit } from '../common/curatedMedia.js';
 import { FolderMediaKind, FolderMediaListing, FolderMediaScan } from '../common/folderMediaScan.js';
 import { AUDIO_PREVIEW_EDITOR_ID, FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, IMAGE_PREVIEW_EDITOR_ID } from '../common/mediaPreview.js';
 import { setFolderMediaPositionDrag } from './folderMediaPositionDrag.js';
@@ -48,7 +48,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 		@ICommandService private readonly commands: ICommandService,
 	) {
 		const name = kind === 'image' ? localize('folderMedia.imageTabName', "Images") : localize('folderMedia.audioTabName', "Audio");
-		const curatedFiles = curated?.files.map(file => URI.file(file));
+		const curatedFiles = curated?.files.map(file => URI.file(curatedMediaFilePath(file)));
 		const viewType = `${FolderMediaEditorInput.typeId}.${kind}`;
 		const webview: IOverlayWebview = webviews.createWebviewOverlay({
 			providedViewType: viewType,
@@ -187,7 +187,11 @@ export class FolderMediaEditorInput extends WebviewInput {
 		void this.webview.postMessage({
 			type: 'page', reset, status, loadLabel, loading: this.loading, done: this.failed || listing?.done === true,
 			folder: reset ? (this.folder.scheme === Schemas.file ? this.folder.fsPath : this.folder.path) : undefined,
-			files: listing?.files.slice(start).map((file, offset) => ({ index: start + offset, name: basename(file), path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString(), resourcePath: file.scheme === Schemas.file ? file.fsPath : file.path, local: file.scheme === Schemas.file, nativeDrag: isNative && file.scheme === Schemas.file })) ?? [],
+			files: listing?.files.slice(start).map((file, offset) => {
+				const index = start + offset;
+				const entry = this.curated?.files[index];
+				return { index, name: basename(file), text: typeof entry === 'object' ? entry.text : undefined, path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString(), resourcePath: file.scheme === Schemas.file ? file.fsPath : file.path, local: file.scheme === Schemas.file, nativeDrag: isNative && file.scheme === Schemas.file };
+			}) ?? [],
 		});
 	}
 

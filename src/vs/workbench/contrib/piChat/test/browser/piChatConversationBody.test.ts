@@ -63,7 +63,7 @@ suite('PiChatConversationBody', () => {
 	});
 
 	test('opens ordered media after the assistant closes the fence, not before', () => {
-		const payload: CuratedMedia = { kind: 'image', files: [URI.file('/repo/b.png').fsPath, URI.file('/repo/a.png').fsPath], title: 'Compare these', text: 'Notes\nSecond line' };
+		const payload: CuratedMedia = { kind: 'image', files: [{ path: URI.file('/repo/b.png').fsPath, text: 'Look at the framing' }, URI.file('/repo/a.png').fsPath], title: 'Compare these', text: 'Notes\nSecond line' };
 		const response: PiChatMessage = { id: 'gallery', role: 'assistant', kind: 'text', content: `Here are the images.\n\n\`\`\`pide-media\n${JSON.stringify(payload)}` };
 		body.update([response], 1, []);
 		const premature = !!body.element.querySelector('.pi-chat-open-media');

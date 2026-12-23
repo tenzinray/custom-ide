@@ -18,7 +18,7 @@ import { EditorExtensions, IEditorFactoryRegistry, IEditorSerializer } from '../
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { REVEAL_IN_EXPLORER_COMMAND_ID, REVEAL_IN_EXPLORER_LABEL, REVEAL_IN_OS_COMMAND_ID, REVEAL_IN_OS_LABEL } from '../../files/browser/fileConstants.js';
 import { ExplorerFolderContext, VIEW_ID } from '../../files/common/files.js';
-import { openCuratedMediaCommand, validateCuratedMedia } from '../common/curatedMedia.js';
+import { curatedMediaFilePath, openCuratedMediaCommand, validateCuratedMedia } from '../common/curatedMedia.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
 import { FolderMediaEditorInput } from './folderMediaEditorInput.js';
 
@@ -33,7 +33,7 @@ class FolderMediaEditorInputSerializer implements IEditorSerializer {
 		const data: { folder?: UriComponents; kind?: FolderMediaKind; curated?: unknown } = JSON.parse(serializedEditor);
 		if (data.curated !== undefined) {
 			const curated = validateCuratedMedia(data.curated);
-			return curated ? instantiationService.createInstance(FolderMediaEditorInput, dirname(URI.file(curated.files[0])), curated.kind, curated) : undefined;
+			return curated ? instantiationService.createInstance(FolderMediaEditorInput, dirname(URI.file(curatedMediaFilePath(curated.files[0]))), curated.kind, curated) : undefined;
 		}
 		if (!data.folder?.scheme || (data.kind !== 'image' && data.kind !== 'audio')) { return undefined; }
 		return instantiationService.createInstance(FolderMediaEditorInput, URI.revive(data.folder), data.kind, undefined);
@@ -47,7 +47,7 @@ CommandsRegistry.registerCommand(openCuratedMediaCommand, async (accessor, data:
 	if (!curated) { return; }
 	const instantiation = accessor.get(IInstantiationService);
 	const editors = accessor.get(IEditorService);
-	const input = instantiation.createInstance(FolderMediaEditorInput, dirname(URI.file(curated.files[0])), curated.kind, curated);
+	const input = instantiation.createInstance(FolderMediaEditorInput, dirname(URI.file(curatedMediaFilePath(curated.files[0]))), curated.kind, curated);
 	await editors.openEditor(input, { pinned: true });
 });
 

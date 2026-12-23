@@ -56,6 +56,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	.name, .path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.path, #status, .fallback { color: var(--vscode-descriptionForeground); }
 	.path { margin-top: 2px; font-size: .9em; }
+	.item-note { display: block; margin-top: 4px; line-height: 1.4; color: var(--vscode-editor-foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
 	.audio .path { font-size: .78em; color: color-mix(in srgb, var(--vscode-descriptionForeground) 80%, var(--vscode-editor-background)); }
 	.thumbnail { position: relative; display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 8px; background: var(--vscode-sideBar-background); border-radius: var(--vscode-cornerRadius-small, 4px); overflow: hidden; }
 	.thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -169,6 +170,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		open.append(make('span', 'name', file.name));
 		if (file.path !== file.name || !isImage) { open.append(make('span', 'path', !isImage ? file.resourcePath : file.path)); }
 		row.append(open);
+		if (file.text) { row.append(make('span', 'item-note', file.text)); }
 		if (!isImage) { addAudioTrack(row, file); }
 		files.append(row);
 	};

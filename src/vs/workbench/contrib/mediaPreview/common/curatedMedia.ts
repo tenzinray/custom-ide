@@ -14,7 +14,8 @@ export const folderMediaLimit = 500;
 /** JSON inside a `pide-media` fence. One media kind per view; files are absolute local paths in display order. */
 export interface CuratedMedia {
 	readonly kind: 'image' | 'audio';
-	readonly files: readonly string[];
+	/** Each entry is a path, or a path with an optional plain-text label or note. */
+	readonly files: readonly (string | { readonly path: string; readonly text?: string })[];
 	/** Optional heading, at most 160 characters. */
 	readonly title?: string;
 	/** Optional plain-text notes, including line breaks, at most 8,000 characters. */
@@ -27,11 +28,23 @@ export function matchesFolderMedia(kind: CuratedMedia['kind'], name: string): bo
 	return matchesMedia[kind](name.toLowerCase());
 }
 
+export function curatedMediaFilePath(file: CuratedMedia['files'][number]): string {
+	return typeof file === 'string' ? file : file.path;
+}
+
 export function validateCuratedMedia(value: unknown): CuratedMedia | undefined {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) { return undefined; }
 	const { kind, files, title, text } = value as Record<string, unknown>;
 	if (Object.keys(value).some(key => !['kind', 'files', 'title', 'text'].includes(key)) || (kind !== 'image' && kind !== 'audio') || !Array.isArray(files) || !files.length || files.length > folderMediaLimit) { return undefined; }
-	if (!files.every(file => typeof file === 'string' && file.length <= 4096 && !/[\0\r\n]/.test(file) && isAbsolute(file) && !file.startsWith('//') && !file.startsWith('\\\\') && matchesFolderMedia(kind, basename(file)))) { return undefined; }
+	for (const file of files as unknown[]) {
+		let path: unknown = file;
+		if (file && typeof file === 'object' && !Array.isArray(file)) {
+			const item = file as Record<string, unknown>;
+			if (Object.keys(item).some(key => key !== 'path' && key !== 'text') || (item.text !== undefined && (typeof item.text !== 'string' || item.text.length > 240))) { return undefined; }
+			path = item.path;
+		}
+		if (typeof path !== 'string' || path.length > 4096 || /[\0\r\n]/.test(path) || !isAbsolute(path) || path.startsWith('//') || path.startsWith('\\\\') || !matchesFolderMedia(kind, basename(path))) { return undefined; }
+	}
 	if ((title !== undefined && (typeof title !== 'string' || title.length > 160)) || (text !== undefined && (typeof text !== 'string' || text.length > 8000))) { return undefined; }
 	return { kind, files, title, text };
 }
