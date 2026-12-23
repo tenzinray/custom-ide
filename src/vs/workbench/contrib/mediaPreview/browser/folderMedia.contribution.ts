@@ -6,6 +6,8 @@
 import { URI, UriComponents } from '../../../../base/common/uri.js';
 import { localize2 } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IsWebContext } from '../../../../platform/contextkey/common/contextkeys.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
@@ -13,6 +15,7 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 import { ResourceContextKey, WorkspaceFolderCountContext } from '../../../common/contextkeys.js';
 import { EditorExtensions, IEditorFactoryRegistry, IEditorSerializer } from '../../../common/editor.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { REVEAL_IN_EXPLORER_COMMAND_ID, REVEAL_IN_EXPLORER_LABEL, REVEAL_IN_OS_COMMAND_ID, REVEAL_IN_OS_LABEL } from '../../files/browser/fileConstants.js';
 import { ExplorerFolderContext, VIEW_ID } from '../../files/common/files.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
 import { FolderMediaEditorInput } from './folderMediaEditorInput.js';
@@ -62,3 +65,32 @@ function registerFolderMediaAction(kind: FolderMediaKind, title: ReturnType<type
 
 registerFolderMediaAction('image', localize2('folderMedia.seeAllImages', "See All Images"), 20);
 registerFolderMediaAction('audio', localize2('folderMedia.seeAllAudios', "See All Audios"), 21);
+
+function registerFolderMediaReveal(command: string, title: ReturnType<typeof localize2>, order: number, nativeOnly: boolean): void {
+	registerAction2(class extends Action2 {
+		constructor() {
+			super({
+				id: `workbench.folderMedia.${command}`,
+				title,
+				menu: {
+					id: MenuId.WebviewContext, group: 'navigation', order,
+					when: ContextKeyExpr.and(
+						ContextKeyExpr.regex('webviewId', /^workbench\.input\.folderMedia\.(image|audio)$/),
+						ContextKeyExpr.greaterEquals('folderMediaFileIndex', 0),
+						nativeOnly ? ContextKeyExpr.and(IsWebContext.negate(), ContextKeyExpr.has('folderMediaLocalFile')) : undefined,
+					),
+				},
+			});
+		}
+
+		override async run(accessor: ServicesAccessor, context?: { folderMediaFileIndex?: number }): Promise<void> {
+			const editor = accessor.get(IEditorService).activeEditor;
+			const commands = accessor.get(ICommandService);
+			const file = editor instanceof FolderMediaEditorInput ? editor.getDisplayedFile(context?.folderMediaFileIndex) : undefined;
+			if (file) { await commands.executeCommand(command, file); }
+		}
+	});
+}
+
+registerFolderMediaReveal(REVEAL_IN_OS_COMMAND_ID, REVEAL_IN_OS_LABEL, 1, true);
+registerFolderMediaReveal(REVEAL_IN_EXPLORER_COMMAND_ID, REVEAL_IN_EXPLORER_LABEL, 2, false);

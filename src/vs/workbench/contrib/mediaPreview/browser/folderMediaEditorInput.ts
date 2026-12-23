@@ -5,10 +5,12 @@
 
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { isNative } from '../../../../base/common/platform.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { basename, isEqual, relativePath, resolvePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { FileType, IFileService } from '../../../../platform/files/common/files.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IUntypedEditorInput } from '../../../common/editor.js';
@@ -18,7 +20,7 @@ import { IOverlayWebview, IWebviewService } from '../../webview/browser/webview.
 import { asWebviewUri } from '../../webview/common/webview.js';
 import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
 import { FolderMediaKind, folderMediaLimit, FolderMediaListing, FolderMediaScan } from '../common/folderMediaScan.js';
-import { AUDIO_PREVIEW_EDITOR_ID, IMAGE_PREVIEW_EDITOR_ID } from '../common/mediaPreview.js';
+import { AUDIO_PREVIEW_EDITOR_ID, FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, IMAGE_PREVIEW_EDITOR_ID } from '../common/mediaPreview.js';
 import { folderMediaHtml } from './folderMediaWebview.js';
 
 export class FolderMediaEditorInput extends WebviewInput {
@@ -38,6 +40,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 		@IThemeService themes: IThemeService,
 		@IFileService private readonly fileService: IFileService,
 		@IEditorService private readonly editors: IEditorService,
+		@ICommandService private readonly commands: ICommandService,
 	) {
 		const name = kind === 'image' ? localize('folderMedia.imageTabName', "Images") : localize('folderMedia.audioTab', "Audio: {0}", basename(currentFolder) || currentFolder.path);
 		const viewType = `${FolderMediaEditorInput.typeId}.${kind}`;
@@ -57,8 +60,13 @@ export class FolderMediaEditorInput extends WebviewInput {
 				void this.loadPage();
 			} else if (message?.type === 'folder' && typeof message.path === 'string') {
 				void this.changeFolder(message.path);
-			} else if (message?.type === 'open' && Number.isInteger(message.index)) {
-				const file = this.listing?.files[message.index];
+			} else if (message?.type === 'drag') {
+				const file = this.getDisplayedFile(message.index);
+				if (isNative && file?.scheme === Schemas.file) {
+					void this.commands.executeCommand(FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, file);
+				}
+			} else if (message?.type === 'open') {
+				const file = this.getDisplayedFile(message.index);
 				if (file) {
 					const override = this.kind === 'image' ? IMAGE_PREVIEW_EDITOR_ID : AUDIO_PREVIEW_EDITOR_ID;
 					void this.editors.openEditor({ resource: file, options: { override, pinned: true } });
@@ -76,6 +84,10 @@ export class FolderMediaEditorInput extends WebviewInput {
 
 	override matches(other: EditorInput | IUntypedEditorInput): boolean {
 		return super.matches(other) || (other instanceof FolderMediaEditorInput && this.isFor(other.folder, other.kind));
+	}
+
+	getDisplayedFile(index: unknown): URI | undefined {
+		return typeof index === 'number' && Number.isInteger(index) ? this.listing?.files[index] : undefined;
 	}
 
 	private async changeFolder(path: string): Promise<void> {
@@ -133,6 +145,16 @@ export class FolderMediaEditorInput extends WebviewInput {
 			if (!token.isCancellationRequested) {
 				this.loading = false;
 				this.postPage(start);
+				const listing = this.listing;
+				if (reset && listing && !this.failed) {
+					void listing.countRemaining(token, () => {
+						if (!this.loading) {
+							const offset = listing.shown;
+							listing.revealInitialPage();
+							this.postPage(offset);
+						}
+					});
+				}
 			}
 		}
 	}
@@ -145,17 +167,17 @@ export class FolderMediaEditorInput extends WebviewInput {
 		let status: string;
 		if (this.failed) { status = localize('folderMedia.failed', "Could not read this folder."); }
 		else if (!shown && this.loading) { status = localize('folderMedia.scanning', "Scanning folders…"); }
-		else if (listing?.limited) { status = localize('folderMedia.limit', "{0} shown (preview limit). Open a subfolder to see more.", folderMediaLimit); }
-		else if (listing?.skipped) { status = localize('folderMedia.skipped', "{0} shown. Some subfolders could not be read.", shown); }
-		else if (!shown && !total && listing?.done) { status = localize('folderMedia.empty', "No matching media files found."); }
-		else if (total !== undefined) { status = localize('folderMedia.countTotal', "{0} of {1} shown", shown, total); }
-		else { status = localize('folderMedia.shownCount', "{0} shown", shown); }
+		else if (!shown && !total && listing?.done && !listing.skipped) { status = localize('folderMedia.empty', "No matching media files found."); }
+		else if (listing?.skipped || total === undefined) { status = localize('folderMedia.countFound', "{0} shown / {1} found so far", shown, listing?.found ?? 0); }
+		else { status = localize('folderMedia.countTotalSlash', "{0} shown / {1} total", shown, total); }
+		if (listing?.limited) { status = localize('folderMedia.limitStatus', "{0}. Preview limited to {1} files.", status, folderMediaLimit); }
+		if (listing?.skipped) { status = localize('folderMedia.skippedStatus', "{0}. Some subfolders could not be read.", status); }
 		const nextCount = listing?.nextCount;
 		const loadLabel = nextCount ? localize('folderMedia.loadMoreCount', "Load {0} More", nextCount) : localize('folderMedia.loadMoreGeneric', "Load More");
 		void this.webview.postMessage({
 			type: 'page', reset, status, loadLabel, loading: this.loading, done: this.failed || listing?.done === true,
 			folder: reset ? (this.folder.scheme === Schemas.file ? this.folder.fsPath : this.folder.path) : undefined,
-			files: listing?.files.slice(start).map((file, offset) => ({ index: start + offset, name: basename(file), path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString() })) ?? [],
+			files: listing?.files.slice(start).map((file, offset) => ({ index: start + offset, name: basename(file), path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString(), local: file.scheme === Schemas.file, nativeDrag: isNative && file.scheme === Schemas.file })) ?? [],
 		});
 	}
 

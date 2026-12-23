@@ -127,6 +127,7 @@ import './contrib/localization/electron-browser/localization.contribution.js';
 
 // Explorer
 import './contrib/files/electron-browser/fileActions.contribution.js';
+import './contrib/mediaPreview/electron-browser/folderMediaNativeDrag.contribution.js';
 
 // CodeEditor Contributions
 import './contrib/codeEditor/electron-browser/codeEditor.contribution.js';

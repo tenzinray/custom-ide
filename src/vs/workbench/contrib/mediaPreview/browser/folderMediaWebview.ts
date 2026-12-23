@@ -107,11 +107,17 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 	const addFile = file => {
 		if (file.index < files.children.length) { return; }
 		const row = make('li');
+		row.dataset.vscodeContext = JSON.stringify({ folderMediaFileIndex: file.index, folderMediaLocalFile: file.local, preventDefaultContextMenuItems: true });
 		const open = make('button', 'file');
 		open.type = 'button';
 		open.title = file.path;
 		open.draggable = true;
 		open.addEventListener('dragstart', event => {
+			if (file.nativeDrag) {
+				event.preventDefault();
+				vscode.postMessage({ type: 'drag', index: file.index });
+				return;
+			}
 			event.dataTransfer.clearData();
 			event.dataTransfer.effectAllowed = 'copy';
 			event.dataTransfer.setData(${JSON.stringify(DataTransfers.RESOURCES)}, JSON.stringify([file.resource]));

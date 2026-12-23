@@ -26,6 +26,8 @@ export const VIDEO_PREVIEW_EDITOR_ID = 'vscode.videoPreview';
  */
 export const AUDIO_PREVIEW_EDITOR_ID = 'vscode.audioPreview';
 
+export const FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID = '_workbench.folderMedia.startFileDrag';
+
 export const IMAGE_PREVIEW_FILE_PATTERN = '*.{jpg,jpe,jpeg,png,bmp,gif,ico,webp,avif,svg}';
 export const VIDEO_PREVIEW_FILE_PATTERN = '*.{mp4,webm}';
 export const AUDIO_PREVIEW_FILE_PATTERN = '*.{mp3,wav,ogg,oga,flac,m4a,aac,opus}';

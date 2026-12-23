@@ -80,13 +80,16 @@ export class FolderMediaScan {
 export class FolderMediaListing {
 	private readonly matches: URI[] = [];
 	private complete = false;
+	private counted = 0;
+	private scanning: Promise<void> | undefined;
 	skipped = 0;
 	shown = 0;
 
 	constructor(private readonly scan: FolderMediaScan, private readonly kind: FolderMediaKind) { }
 
 	get files(): readonly URI[] { return this.matches.slice(0, this.shown); }
-	get total(): number | undefined { return this.complete ? this.matches.length : undefined; }
+	get total(): number | undefined { return this.complete ? this.counted : undefined; }
+	get found(): number { return this.counted; }
 	get limited(): boolean { return this.shown >= folderMediaLimit && this.total !== this.shown; }
 	get done(): boolean { return this.shown >= folderMediaLimit || this.total === this.shown; }
 	get nextCount(): number | undefined {
@@ -97,11 +100,34 @@ export class FolderMediaListing {
 	async loadMore(): Promise<void> {
 		const target = Math.min(this.shown + folderMediaPageSize[this.kind], folderMediaLimit);
 		if (!this.complete && this.matches.length < target) {
-			const page = await this.scan.nextPage(folderMediaLimit + 1 - this.matches.length);
-			this.matches.push(...page.files);
-			this.complete = page.done;
-			this.skipped = page.skipped;
+			await this.scanMore();
 		}
 		this.shown = Math.min(this.matches.length, target);
+	}
+
+	revealInitialPage(): void {
+		this.shown = Math.max(this.shown, Math.min(this.matches.length, folderMediaPageSize[this.kind]));
+	}
+
+	/** Sweep bounded slices in the background without rendering or retaining all matches. */
+	async countRemaining(token: CancellationToken, onUpdate: () => void): Promise<void> {
+		for (let slice = 0; slice < 16 && !this.complete && !token.isCancellationRequested; slice++) {
+			await this.scanMore();
+			if (token.isCancellationRequested) { return; }
+			onUpdate();
+			await new Promise<void>(resolve => setTimeout(resolve, 0));
+		}
+	}
+
+	private scanMore(): Promise<void> {
+		return this.scanning ??= this.scanSlice().finally(() => { this.scanning = undefined; });
+	}
+
+	private async scanSlice(): Promise<void> {
+		const page = await this.scan.nextPage(folderMediaLimit);
+		this.counted += page.files.length;
+		this.matches.push(...page.files.slice(0, folderMediaLimit - this.matches.length));
+		this.complete = page.done;
+		this.skipped = page.skipped;
 	}
 }

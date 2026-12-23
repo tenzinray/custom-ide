@@ -55,6 +55,23 @@ suite('Folder Media Scan', () => {
 		assert.deepStrictEqual({ first, final: [listing.shown, listing.total, listing.nextCount, listing.done] }, { first: [60, 64, 4], final: [64, 64, 0, true] });
 	});
 
+	test('counts beyond a sparse first slice and fills the initial page', async () => {
+		const root = URI.file('/repo');
+		const folders: [string, FileType][] = Array.from({ length: 70 }, (_, i) => [`d${String(i).padStart(2, '0')}`, FileType.Directory]);
+		const listing = new FolderMediaListing(new FolderMediaScan(root, 'image', {
+			async readdir(folder) {
+				if (folder.path === root.path) { return folders; }
+				if (folder.path.endsWith('/d00')) { return [['first.png', FileType.File]]; }
+				if (folder.path.endsWith('/d69')) { return Array.from({ length: 40 }, (_, index) => [`img${index}.png`, FileType.File]); }
+				return [];
+			},
+		}, CancellationToken.None), 'image');
+		await listing.loadMore();
+		const initial = [listing.shown, listing.total];
+		await listing.countRemaining(CancellationToken.None, () => listing.revealInitialPage());
+		assert.deepStrictEqual([initial, [listing.shown, listing.total]], [[1, undefined], [41, 41]]);
+	});
+
 	test('yields after a bounded number of directories and resumes on the next page', async () => {
 		const root = URI.file('/repo');
 		const dirs: [string, FileType][] = Array.from({ length: 70 }, (_, index) => [`d${index.toString().padStart(2, '0')}`, FileType.Directory]);
