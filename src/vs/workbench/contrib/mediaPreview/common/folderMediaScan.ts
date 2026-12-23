@@ -4,18 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CancellationToken } from '../../../../base/common/cancellation.js';
-import { parse } from '../../../../base/common/glob.js';
 import { joinPath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { FileType, IFileSystemProvider } from '../../../../platform/files/common/files.js';
-import { AUDIO_PREVIEW_FILE_PATTERN, IMAGE_PREVIEW_FILE_PATTERN } from './mediaPreview.js';
+import { CuratedMedia, folderMediaLimit, matchesFolderMedia } from './curatedMedia.js';
 
-export type FolderMediaKind = 'image' | 'audio';
+export type FolderMediaKind = CuratedMedia['kind'];
 
 export const folderMediaPageSize: Readonly<Record<FolderMediaKind, number>> = { image: 60, audio: 25 };
-export const folderMediaLimit = 500;
-
-const matchesMedia = { image: parse(IMAGE_PREVIEW_FILE_PATTERN), audio: parse(AUDIO_PREVIEW_FILE_PATTERN) };
 const excludedFolders = new Set(['.git', 'node_modules']);
 const maxEntriesPerPage = 4096;
 const maxDirectoriesPerPage = 64;
@@ -68,7 +64,7 @@ export class FolderMediaScan {
 			if (type & FileType.SymbolicLink) { continue; }
 			if (type & FileType.Directory) {
 				if (!excludedFolders.has(name)) { this.nextFolder = joinPath(frame.folder, name); }
-			} else if ((type & FileType.File) && matchesMedia[this.kind](name.toLowerCase())) {
+			} else if ((type & FileType.File) && matchesFolderMedia(this.kind, name)) {
 				files.push(joinPath(frame.folder, name));
 			}
 		}
@@ -85,7 +81,7 @@ export class FolderMediaListing {
 	skipped = 0;
 	shown = 0;
 
-	constructor(private readonly scan: FolderMediaScan, private readonly kind: FolderMediaKind) { }
+	constructor(private readonly scan: Pick<FolderMediaScan, 'nextPage'>, private readonly kind: FolderMediaKind) { }
 
 	get files(): readonly URI[] { return this.matches.slice(0, this.shown); }
 	get total(): number | undefined { return this.complete ? this.counted : undefined; }

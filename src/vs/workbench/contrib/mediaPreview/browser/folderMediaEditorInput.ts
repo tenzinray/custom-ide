@@ -6,9 +6,10 @@
 import { getWindow } from '../../../../base/browser/dom.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { ResourceSet } from '../../../../base/common/map.js';
 import { isNative } from '../../../../base/common/platform.js';
 import { Schemas } from '../../../../base/common/network.js';
-import { basename, isEqual, relativePath, resolvePath } from '../../../../base/common/resources.js';
+import { basename, dirname, isEqual, relativePath, resolvePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -20,7 +21,8 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IOverlayWebview, IWebviewService } from '../../webview/browser/webview.js';
 import { asWebviewUri } from '../../webview/common/webview.js';
 import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
-import { FolderMediaKind, folderMediaLimit, FolderMediaListing, FolderMediaScan } from '../common/folderMediaScan.js';
+import { CuratedMedia, folderMediaLimit } from '../common/curatedMedia.js';
+import { FolderMediaKind, FolderMediaListing, FolderMediaScan } from '../common/folderMediaScan.js';
 import { AUDIO_PREVIEW_EDITOR_ID, FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, IMAGE_PREVIEW_EDITOR_ID } from '../common/mediaPreview.js';
 import { setFolderMediaPositionDrag } from './folderMediaPositionDrag.js';
 import { folderMediaHtml } from './folderMediaWebview.js';
@@ -38,6 +40,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 	constructor(
 		private currentFolder: URI,
 		readonly kind: FolderMediaKind,
+		readonly curated: CuratedMedia | undefined,
 		@IWebviewService webviews: IWebviewService,
 		@IThemeService themes: IThemeService,
 		@IFileService private readonly fileService: IFileService,
@@ -45,22 +48,23 @@ export class FolderMediaEditorInput extends WebviewInput {
 		@ICommandService private readonly commands: ICommandService,
 	) {
 		const name = kind === 'image' ? localize('folderMedia.imageTabName', "Images") : localize('folderMedia.audioTabName', "Audio");
+		const curatedFiles = curated?.files.map(file => URI.file(file));
 		const viewType = `${FolderMediaEditorInput.typeId}.${kind}`;
 		const webview: IOverlayWebview = webviews.createWebviewOverlay({
 			providedViewType: viewType,
 			title: name,
 			options: {},
-			contentOptions: { allowScripts: true, localResourceRoots: [currentFolder] },
+			contentOptions: { allowScripts: true, localResourceRoots: curatedFiles ? [...new ResourceSet(curatedFiles.map(dirname))] : [currentFolder] },
 			extension: undefined,
 		});
 		super({ viewType, name, providedId: undefined, iconPath: undefined }, webview, themes);
 		this._register(webview.onMessage(({ message }) => {
 			if (message?.type === 'ready') {
-				if (!this.cancellation.value) { void this.reset(); }
+				if (!this.cancellation.value) { void this.reset(curatedFiles); }
 				else { this.postPage(0, true); }
 			} else if (message?.type === 'more') {
 				void this.loadPage();
-			} else if (message?.type === 'folder' && typeof message.path === 'string') {
+			} else if (message?.type === 'folder' && !curated && typeof message.path === 'string') {
 				void this.changeFolder(message.path);
 			} else if (message?.type === 'drag') {
 				const file = this.getDisplayedFile(message.index);
@@ -79,17 +83,17 @@ export class FolderMediaEditorInput extends WebviewInput {
 				}
 			}
 		}));
-		webview.setHtml(folderMediaHtml(kind, name));
+		webview.setHtml(folderMediaHtml(kind, name, curated));
 	}
 
 	override get typeId(): string { return FolderMediaEditorInput.typeId; }
 
 	isFor(folder: URI, kind: FolderMediaKind): boolean {
-		return this.kind === kind && isEqual(this.folder, folder);
+		return !this.curated && this.kind === kind && isEqual(this.folder, folder);
 	}
 
 	override matches(other: EditorInput | IUntypedEditorInput): boolean {
-		return super.matches(other) || (other instanceof FolderMediaEditorInput && this.isFor(other.folder, other.kind));
+		return super.matches(other) || (other instanceof FolderMediaEditorInput && !other.curated && this.isFor(other.folder, other.kind));
 	}
 
 	getDisplayedFile(index: unknown): URI | undefined {
@@ -117,11 +121,11 @@ export class FolderMediaEditorInput extends WebviewInput {
 		}
 	}
 
-	private async reset(): Promise<void> {
+	private async reset(curatedFiles?: URI[]): Promise<void> {
 		this.cancellation.value?.cancel();
 		const source = new CancellationTokenSource();
 		this.cancellation.value = source;
-		this.listing = undefined;
+		this.listing = curatedFiles ? new FolderMediaListing({ nextPage: async () => ({ files: curatedFiles, done: true, skipped: 0 }) }, this.kind) : undefined;
 		this.failed = false;
 		this.loading = false;
 		await this.loadPage(true);

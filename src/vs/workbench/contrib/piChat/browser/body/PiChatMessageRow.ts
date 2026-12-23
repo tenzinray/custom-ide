@@ -7,10 +7,12 @@ import { $, append, clearNode, getWindow } from '../../../../../base/browser/dom
 import { DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import { IMarkdownRendererService } from '../../../../../platform/markdown/browser/markdownRenderer.js';
+import { CuratedMedia } from '../../../mediaPreview/common/curatedMedia.js';
 import { PiChatMessage } from '../../common/pi-chat-types.js';
 import { retainPiChatPreviewImages } from './PiChatImagePreview.js';
 import { PiChatMessageCopy } from './PiChatMessageCopy.js';
-import { renderPiChatFileMarkdown, renderPiChatUserText } from './PiChatFileLinks.js';
+import { renderPiChatUserText } from './PiChatFileLinks.js';
+import { renderPiChatCuratedMedia } from './PiChatCuratedMedia.js';
 import { renderPiChatTool } from './PiChatToolMessage.js';
 
 export interface RenderedPiChatMessage {
@@ -22,7 +24,7 @@ export interface RenderedPiChatMessage {
 
 /** Owns a single row’s controls and the portion that changes when that message streams. */
 export function renderPiChatMessageRow(message: PiChatMessage, markdown: IMarkdownRendererService, copy: PiChatMessageCopy, repoPath: string,
-	onListen: (text: string, button: HTMLButtonElement, response: HTMLElement) => void, decorate: (element: HTMLElement, disposables: DisposableStore) => Promise<void>, openTable?: (table: HTMLTableElement) => void): RenderedPiChatMessage {
+	onListen: (text: string, button: HTMLButtonElement, response: HTMLElement) => void, decorate: (element: HTMLElement, disposables: DisposableStore) => Promise<void>, openTable?: (table: HTMLTableElement) => void, openMedia?: (media: CuratedMedia) => void): RenderedPiChatMessage {
 	const disposables = new DisposableStore();
 	const element = $(message.role === 'user' ? '.pi-chat-message-row.pi-chat-user' : '.pi-chat-assistant-message');
 	let render: (next: PiChatMessage) => void;
@@ -55,7 +57,7 @@ export function renderPiChatMessageRow(message: PiChatMessage, markdown: IMarkdo
 			const store = new DisposableStore();
 			pending.value = store;
 			const replacement = $('.pi-chat-assistant-text');
-			replacement.appendChild(store.add(renderPiChatFileMarkdown(markdown, content, repoPath, openTable)).element);
+			replacement.appendChild(renderPiChatCuratedMedia(markdown, content, repoPath, store, openTable, openMedia));
 			const commit = () => {
 				if (pending.value !== store) { return; }
 				if (text) { text.replaceWith(replacement); } else { response.prepend(replacement); }

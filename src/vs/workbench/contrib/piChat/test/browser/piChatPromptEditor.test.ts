@@ -93,7 +93,7 @@ suite('PiChatPromptEditor', () => {
 		setFolderMediaPositionDrag(mainWindow, track, '0:12.345');
 		editor.insertFiles([track], takeFolderMediaPositionDrag(mainWindow, [track]));
 		editor.element.ownerDocument.execCommand('insertText', false, 'next ');
-		assert.strictEqual(editor.value, 'before [track.wav](file:///repo/track.wav) (0:12.345) next after');
+		assert.strictEqual(editor.value, 'before [track.wav](file:///repo/track.wav) (0m:12s.345ms) next after');
 	});
 
 	test('does not carry a playhead position into a later file drag', () => {

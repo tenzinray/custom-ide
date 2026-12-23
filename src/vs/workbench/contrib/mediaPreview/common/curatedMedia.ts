@@ -1,0 +1,37 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { parse } from '../../../../base/common/glob.js';
+import { basename, isAbsolute } from '../../../../base/common/path.js';
+import { AUDIO_PREVIEW_FILE_PATTERN, IMAGE_PREVIEW_FILE_PATTERN } from './mediaPreview.js';
+
+export const curatedMediaFence = 'pide-media';
+export const openCuratedMediaCommand = '_workbench.folderMedia.openCurated';
+export const folderMediaLimit = 500;
+
+/** JSON inside a `pide-media` fence. One media kind per view; files are absolute local paths in display order. */
+export interface CuratedMedia {
+	readonly kind: 'image' | 'audio';
+	readonly files: readonly string[];
+	/** Optional heading, at most 160 characters. */
+	readonly title?: string;
+	/** Optional plain-text notes, including line breaks, at most 8,000 characters. */
+	readonly text?: string;
+}
+
+const matchesMedia = { image: parse(IMAGE_PREVIEW_FILE_PATTERN), audio: parse(AUDIO_PREVIEW_FILE_PATTERN) };
+
+export function matchesFolderMedia(kind: CuratedMedia['kind'], name: string): boolean {
+	return matchesMedia[kind](name.toLowerCase());
+}
+
+export function validateCuratedMedia(value: unknown): CuratedMedia | undefined {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) { return undefined; }
+	const { kind, files, title, text } = value as Record<string, unknown>;
+	if (Object.keys(value).some(key => !['kind', 'files', 'title', 'text'].includes(key)) || (kind !== 'image' && kind !== 'audio') || !Array.isArray(files) || !files.length || files.length > folderMediaLimit) { return undefined; }
+	if (!files.every(file => typeof file === 'string' && file.length <= 4096 && !/[\0\r\n]/.test(file) && isAbsolute(file) && !file.startsWith('//') && !file.startsWith('\\\\') && matchesFolderMedia(kind, basename(file)))) { return undefined; }
+	if ((title !== undefined && (typeof title !== 'string' || title.length > 160)) || (text !== undefined && (typeof text !== 'string' || text.length > 8000))) { return undefined; }
+	return { kind, files, title, text };
+}

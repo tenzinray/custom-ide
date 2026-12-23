@@ -8,11 +8,12 @@ import { escape } from '../../../../base/common/strings.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { webviewGenericCspSource } from '../../webview/common/webview.js';
+import { CuratedMedia } from '../common/curatedMedia.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
 import { folderMediaAudioScript } from './folderMediaAudioScript.js';
 import { folderMediaWaveformScript } from './folderMediaWaveformScript.js';
 
-export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
+export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: CuratedMedia): string {
 	const nonce = generateUuid();
 	const labels = JSON.stringify({
 		play: localize('folderMedia.play', "Play"),
@@ -34,6 +35,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 	[hidden] { display: none !important; }
 	body { margin: 0; padding: 24px; color: var(--vscode-editor-foreground); font: var(--vscode-font-size) var(--vscode-font-family); }
 	header { margin-bottom: 16px; }
+	.curated-title { margin: 0 0 8px; font-size: 1.3em; overflow-wrap: anywhere; }
+	.curated-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); }
 	#folder-path { box-sizing: border-box; width: 100%; padding: 7px 10px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); }
 	#folder-path:focus { outline: 1px solid var(--vscode-focusBorder); }
 	#folder-error { color: var(--vscode-errorForeground); }
@@ -85,8 +88,11 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string): string {
 </head>
 <body>
 <header>
+	${curated ? `
+	<h1 class="curated-title">${escape(curated.title || title)}</h1>
+	${curated.text ? `<p class="curated-notes">${escape(curated.text)}</p>` : ''}` : `
 	<form id="folder-form"><input id="folder-path" type="text" aria-label="${escape(localize('folderMedia.folderPath', "Folder Path"))}" title="${escape(localize('folderMedia.folderPathHelp', "Enter a folder path and press Enter"))}" spellcheck="false"></form>
-	<p id="folder-error" role="alert"></p>
+	<p id="folder-error" role="alert"></p>`}
 	<div class="gallery-toolbar">
 		<p id="status" role="status">${escape(localize('folderMedia.scanning', "Scanning folders…"))}</p>
 		${kind === 'image' ? `<label class="grid-size">${escape(localize('folderMedia.imageSize', "Image Size"))}<input id="image-size" type="range" min="100" max="380" step="20" value="200"></label>` : ''}

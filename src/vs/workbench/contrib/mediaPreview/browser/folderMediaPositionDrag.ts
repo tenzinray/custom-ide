@@ -12,7 +12,10 @@ const activeDrags = new WeakMap<Window, { resource: URI; position: string; clear
 export function setFolderMediaPositionDrag(window: Window, resource: URI, position: unknown): void {
 	const clearPrevious = activeDrags.get(window)?.clear;
 	clearPrevious?.();
-	if (typeof position !== 'string' || !/^(?:\d{1,6}:)?\d{1,2}:[0-5]\d\.\d{3}$/.test(position)) { return; }
+	if (typeof position !== 'string') { return; }
+	const clock = /^(?:(?<hours>\d{1,6}):)?(?<minutes>\d{1,2}):(?<seconds>[0-5]\d)\.(?<milliseconds>\d{3})$/.exec(position)?.groups;
+	if (!clock) { return; }
+	const label = `${clock.hours ? `${clock.hours}h:` : ''}${clock.minutes}m:${clock.seconds}s.${clock.milliseconds}ms`;
 	const listeners = new AbortController();
 	const clear = () => {
 		listeners.abort();
@@ -20,7 +23,7 @@ export function setFolderMediaPositionDrag(window: Window, resource: URI, positi
 		if (activeDrags.get(window)?.clear === clear) { activeDrags.delete(window); }
 	};
 	const expiry = window.setTimeout(clear, 60_000);
-	activeDrags.set(window, { resource, position, clear });
+	activeDrags.set(window, { resource, position: label, clear });
 	const options = { capture: true, signal: listeners.signal };
 	for (const event of ['pointerdown', 'dragstart', 'dragend'] as const) { window.addEventListener(event, clear, options); }
 	// Clear even when dropped elsewhere, but let the target consume the position first.

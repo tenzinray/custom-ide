@@ -3,10 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { dirname } from '../../../../base/common/resources.js';
 import { URI, UriComponents } from '../../../../base/common/uri.js';
 import { localize2 } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IsWebContext } from '../../../../platform/contextkey/common/contextkeys.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -17,6 +18,7 @@ import { EditorExtensions, IEditorFactoryRegistry, IEditorSerializer } from '../
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { REVEAL_IN_EXPLORER_COMMAND_ID, REVEAL_IN_EXPLORER_LABEL, REVEAL_IN_OS_COMMAND_ID, REVEAL_IN_OS_LABEL } from '../../files/browser/fileConstants.js';
 import { ExplorerFolderContext, VIEW_ID } from '../../files/common/files.js';
+import { openCuratedMediaCommand, validateCuratedMedia } from '../common/curatedMedia.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
 import { FolderMediaEditorInput } from './folderMediaEditorInput.js';
 
@@ -24,17 +26,30 @@ class FolderMediaEditorInputSerializer implements IEditorSerializer {
 	canSerialize(): boolean { return true; }
 
 	serialize(input: FolderMediaEditorInput): string {
-		return JSON.stringify({ folder: input.folder.toJSON(), kind: input.kind });
+		return JSON.stringify({ folder: input.folder.toJSON(), kind: input.kind, curated: input.curated });
 	}
 
 	deserialize(instantiationService: IInstantiationService, serializedEditor: string): FolderMediaEditorInput | undefined {
-		const data: { folder?: UriComponents; kind?: FolderMediaKind } = JSON.parse(serializedEditor);
+		const data: { folder?: UriComponents; kind?: FolderMediaKind; curated?: unknown } = JSON.parse(serializedEditor);
+		if (data.curated !== undefined) {
+			const curated = validateCuratedMedia(data.curated);
+			return curated ? instantiationService.createInstance(FolderMediaEditorInput, dirname(URI.file(curated.files[0])), curated.kind, curated) : undefined;
+		}
 		if (!data.folder?.scheme || (data.kind !== 'image' && data.kind !== 'audio')) { return undefined; }
-		return instantiationService.createInstance(FolderMediaEditorInput, URI.revive(data.folder), data.kind);
+		return instantiationService.createInstance(FolderMediaEditorInput, URI.revive(data.folder), data.kind, undefined);
 	}
 }
 
 Registry.as<IEditorFactoryRegistry>(EditorExtensions.EditorFactory).registerEditorSerializer(FolderMediaEditorInput.typeId, FolderMediaEditorInputSerializer);
+
+CommandsRegistry.registerCommand(openCuratedMediaCommand, async (accessor, data: unknown) => {
+	const curated = validateCuratedMedia(data);
+	if (!curated) { return; }
+	const instantiation = accessor.get(IInstantiationService);
+	const editors = accessor.get(IEditorService);
+	const input = instantiation.createInstance(FolderMediaEditorInput, dirname(URI.file(curated.files[0])), curated.kind, curated);
+	await editors.openEditor(input, { pinned: true });
+});
 
 function registerFolderMediaAction(kind: FolderMediaKind, title: ReturnType<typeof localize2>, order: number): void {
 	registerAction2(class extends Action2 {
@@ -57,7 +72,7 @@ function registerFolderMediaAction(kind: FolderMediaKind, title: ReturnType<type
 			const target = URI.isUri(folder) ? folder : workspace.folders.length === 1 ? workspace.folders[0].uri : undefined;
 			if (!target) { return; }
 			const input = editors.editors.find(editor => editor instanceof FolderMediaEditorInput && editor.isFor(target, kind))
-				?? instantiation.createInstance(FolderMediaEditorInput, target, kind);
+				?? instantiation.createInstance(FolderMediaEditorInput, target, kind, undefined);
 			await editors.openEditor(input, { pinned: true, revealIfOpened: true });
 		}
 	});

@@ -99,8 +99,9 @@
 .pi-chat-assistant-text p:last-child { margin-bottom: 0; }
 .pi-chat-markdown-table { margin-block: var(--vscode-spacing-size120); }
 .pi-chat-table-actions { display: flex; justify-content: flex-end; margin-bottom: var(--vscode-spacing-size40); }
-.pi-chat-table-actions .pi-chat-open-table { padding: 2px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--vscode-textLink-foreground); font-size: var(--vscode-fontSize-label2); }
-.pi-chat-table-actions .pi-chat-open-table:hover { background: var(--vscode-toolbar-hoverBackground); }
+.pi-chat-table-actions .pi-chat-open-table, .pi-chat-open-media { padding: 2px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--vscode-textLink-foreground); font-size: var(--vscode-fontSize-label2); }
+.pi-chat-table-actions .pi-chat-open-table:hover, .pi-chat-open-media:hover { background: var(--vscode-toolbar-hoverBackground); }
+.pi-chat-open-media { cursor: pointer; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .pi-chat-table-viewport { max-height: 440px; overflow: auto; }
 /* Top-level tables can use the panel width without widening prose or nested content. */
 .pi-chat-assistant-text > .rendered-markdown > .pi-chat-markdown-table { margin-inline: min(0px, calc(50% - 50cqi + 18px)); }

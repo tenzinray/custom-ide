@@ -31,6 +31,7 @@ import { IContextViewService } from '../../../../platform/contextview/browser/co
 import { PiChatFileLinkService } from './PiChatFileLinkService.js';
 import { decoratePiChatFileLinks } from './body/PiChatFileLinks.js';
 import { openPiChatTableEditor } from './body/PiChatMarkdownTable.js';
+import { openCuratedMediaCommand } from '../../mediaPreview/common/curatedMedia.js';
 import { takeFolderMediaPositionDrag } from '../../mediaPreview/browser/folderMediaPositionDrag.js';
 import { IWebviewWorkbenchService } from '../../webviewPanel/browser/webviewWorkbenchService.js';
 import { decoratePiChatPermissionLinks } from './body/PiChatPermissionLinks.js';
@@ -351,7 +352,7 @@ export class PiChatConversationPane extends Disposable {
 					this.speakPlayback.connect(element, disposables);
 					decoratePiChatPermissionLinks(element, text => this.footerControls.value?.restore(text), disposables);
 					return decoratePiChatFileLinks(element, repoPath, this.fileLinks, this.hover, disposables);
-				}, this.workingStatus.element, table => openPiChatTableEditor(this.webviews, table));
+				}, this.workingStatus.element, table => openPiChatTableEditor(this.webviews, table), media => { void this.commands.executeCommand(openCuratedMediaCommand, media); });
 				this.bodyScroll.observeContent(this.transcript.value.element);
 			}
 			this.transcript.value.update(this.history.messages, this.messageCount, this.queued);
