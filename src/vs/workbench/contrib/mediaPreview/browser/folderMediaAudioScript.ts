@@ -71,6 +71,7 @@ export const folderMediaAudioScript = String.raw`
 			mixAudioContext = undefined;
 		}
 		pendingMixTracks.clear();
+		resetTempo();
 		playing?.pause();
 		playing = undefined;
 		currentRow = undefined;
@@ -78,7 +79,7 @@ export const folderMediaAudioScript = String.raw`
 		visibleTracks.clear();
 	};
 
-	const addAudioTrack = (row, file) => {
+	const addAudioTrack = (row, file, heading) => {
 		const controls = make('div', 'track-controls');
 		const toggle = make('button', 'track-toggle');
 		toggle.type = 'button';
@@ -101,10 +102,18 @@ export const folderMediaAudioScript = String.raw`
 		const player = make('audio');
 		player.hidden = true;
 		player.preload = 'none';
-		if (mix) { player.crossOrigin = 'anonymous'; }
+		player.crossOrigin = 'anonymous';
 		player.src = file.url;
 		let gainNode;
-		let multiplier = 1;
+		let multiplier = sectionGain(file.index) / 100;
+		let tempo = 1;
+		let resumeAfterTempo = false;
+		const positionInSource = () => seekPending ?? player.currentTime * tempo;
+		const setGainMultiplier = value => {
+			multiplier = value / 100;
+			if (gainNode) { gainNode.gain.setTargetAtTime(multiplier, mixAudioContext.currentTime, .015); }
+		};
+		let setTrackGain = setGainMultiplier;
 		let waveformDuration;
 		let seekPending = file.startAt;
 		let initialCue = seekPending !== undefined;
@@ -114,8 +123,8 @@ export const folderMediaAudioScript = String.raw`
 		let lastPosition;
 		let lastTotal;
 		clock.draggable = true;
-		clock.addEventListener('dragstart', event => dragGalleryResource(event, file, timeLabel(seekPending ?? player.currentTime, true)));
-		const duration = () => Number.isFinite(player.duration) && player.duration > 0 ? player.duration : waveformDuration;
+		clock.addEventListener('dragstart', event => dragGalleryResource(event, file, timeLabel(positionInSource(), true)));
+		const duration = () => Number.isFinite(player.duration) && player.duration > 0 ? (tempo === 1 ? player.duration : waveformDuration ?? player.duration * tempo) : waveformDuration;
 		const reset = file.startAt === undefined ? undefined : make('button', 'track-reset', '↶');
 		if (reset) {
 			reset.type = 'button';
@@ -139,12 +148,12 @@ export const folderMediaAudioScript = String.raw`
 		const animate = () => {
 			frame = undefined;
 			if ((!mix && playing !== player) || player.paused || player.ended || !row.isConnected) { return; }
-			paintPosition(seekPending ?? player.currentTime, duration());
+			paintPosition(positionInSource(), duration());
 			frame = requestAnimationFrame(animate);
 		};
 		const update = () => {
 			const total = duration();
-			const position = seekPending ?? player.currentTime;
+			const position = positionInSource();
 			paintPosition(position, total);
 			seek.max = total ?? 0;
 			seek.value = Math.min(position, total ?? 0);
@@ -175,16 +184,14 @@ export const folderMediaAudioScript = String.raw`
 			playRequested = true;
 			update();
 			try {
-				if (mix) {
-					mixAudioContext ??= new AudioContext();
-					if (!gainNode) {
-						gainNode = mixAudioContext.createGain();
-						gainNode.gain.value = multiplier;
-						mixAudioContext.createMediaElementSource(player).connect(gainNode);
-						gainNode.connect(mixAudioContext.destination);
-					}
-					await Promise.all([mixAudioContext.resume(), player.play()]);
-				} else { await player.play(); }
+				mixAudioContext ??= new AudioContext();
+				if (!gainNode) {
+					gainNode = mixAudioContext.createGain();
+					gainNode.gain.value = multiplier;
+					mixAudioContext.createMediaElementSource(player).connect(gainNode);
+					gainNode.connect(mixAudioContext.destination);
+				}
+				await Promise.all([mixAudioContext.resume(), player.play()]);
 			}
 			catch (error) { if (error.name !== 'AbortError') { playbackFailed(); } }
 			finally { playRequested = false; update(); }
@@ -199,7 +206,7 @@ export const folderMediaAudioScript = String.raw`
 		const seekTo = (position, isCue = false) => {
 			if (player.readyState) {
 				seekPending = undefined;
-				player.currentTime = position;
+				player.currentTime = position / tempo;
 			} else { seekPending = position; initialCue = isCue; player.preload = 'metadata'; }
 			update();
 		};
@@ -211,10 +218,22 @@ export const folderMediaAudioScript = String.raw`
 			if (seekPending !== undefined) {
 				const total = duration();
 				// A stale cue shouldn't make Play start at the very end of the file.
-				player.currentTime = initialCue && total !== undefined && seekPending >= total ? 0 : Math.min(seekPending, total ?? seekPending);
+				player.currentTime = (initialCue && total !== undefined && seekPending >= total ? 0 : Math.min(seekPending, total ?? seekPending)) / tempo;
 				seekPending = undefined;
 				initialCue = false;
 			}
+			update();
+			if (resumeAfterTempo) { resumeAfterTempo = false; void play(); }
+		});
+		addTempoControls(heading, file, (url, rate) => {
+			const position = positionInSource();
+			resumeAfterTempo ||= !player.paused && !player.ended;
+			player.pause();
+			seekPending = position;
+			initialCue = false;
+			tempo = rate;
+			player.preload = 'metadata';
+			player.src = url;
 			update();
 		});
 		player.addEventListener('playing', () => {
@@ -241,14 +260,12 @@ export const folderMediaAudioScript = String.raw`
 			gain.type = 'range';
 			gain.min = 0;
 			gain.max = mixGainDb.length - 1;
-			gain.value = 100;
+			gain.value = sectionGain(file.index);
 			gain.setAttribute('aria-label', labels.gain + ': ' + file.name);
 			const output = make('output');
-			const formatGain = db => db === null ? labels.gainMuted : labels.gainDb.replace('{0}', (db > 0 ? '+' : '') + db.toFixed(2));
 			const updateGain = () => {
-				multiplier = gain.valueAsNumber / 100;
-				if (gainNode) { gainNode.gain.setTargetAtTime(multiplier, mixAudioContext.currentTime, .015); }
-				output.value = formatGain(mixGainDb[gain.valueAsNumber]);
+				setGainMultiplier(gain.valueAsNumber);
+				output.value = formatMixGain(mixGainDb[gain.valueAsNumber]);
 				gain.setAttribute('aria-valuetext', output.value);
 			};
 			label.append(gain, output);
@@ -266,9 +283,10 @@ export const folderMediaAudioScript = String.raw`
 					const matches = savedValue === gain.valueAsNumber;
 					if (matches) { dirty = false; }
 					save.disabled = matches;
-					savedStatus.textContent = saved ? labels.gainSaved.replace('{0}', formatGain(saved.gainDb)) : labels.gainNotSaved;
+					savedStatus.textContent = saved ? labels.gainSaved.replace('{0}', formatMixGain(saved.gainDb)) : labels.gainNotSaved;
 					updateGain();
 				};
+				setTrackGain = value => { gain.value = value; dirty = true; sync(); };
 				gain.addEventListener('input', () => { dirty = true; sync(); });
 				save.addEventListener('click', () => vscode.postMessage({ type: 'decision', index: file.index, gainMultiplier: gain.valueAsNumber / 100 }));
 				selectionRows.set(file.index, sync);
@@ -277,6 +295,7 @@ export const folderMediaAudioScript = String.raw`
 				row.append(controls);
 				sync();
 			} else {
+				setTrackGain = value => { gain.value = value; updateGain(); };
 				gain.addEventListener('input', updateGain);
 				row.append(label);
 				updateGain();
@@ -295,15 +314,13 @@ export const folderMediaAudioScript = String.raw`
 				if (!unavailable) { hint.classList.add('is-warning'); hint.textContent = message; }
 			},
 		});
-		const renderSelection = selection === 'position' || selection === 'range' ? addAudioSelection(row, waveform, file.index, () => seekPending ?? player.currentTime, () => unavailable ? undefined : duration()) : undefined;
-		if (mix) {
-			registerMixTrack(file.index, player, async () => {
-				if (unavailable || (!player.paused && !player.ended) || playRequested) { return; }
-				const cue = file.startAt ?? 0;
-				seekTo(cue < (duration() ?? Infinity) ? cue : 0, true);
-				await play();
-			});
-		}
+		const renderSelection = selection === 'position' || selection === 'range' ? addAudioSelection(row, waveform, file.index, positionInSource, () => unavailable ? undefined : duration()) : undefined;
+		registerMixTrack(file.index, player, async () => {
+			if (unavailable || (!player.paused && !player.ended) || playRequested) { return; }
+			const cue = file.startAt ?? 0;
+			seekTo(cue < (duration() ?? Infinity) ? cue : 0, true);
+			await play();
+		}, setTrackGain);
 		audioObserver.observe(controls);
 		update();
 	};

@@ -48,6 +48,7 @@ import { CancellationError, getErrorMessage } from '../../../base/common/errors.
 import { extract, validateZip, zip, type IFile } from '../../../base/node/zip.js';
 import { IConfigurationService } from '../../configuration/common/configuration.js';
 import { IProxyAuthService } from './auth.js';
+import { previewAudioTempo } from './audioTempoPreview.js';
 import { AuthInfo, Credentials, IRequestService } from '../../request/common/request.js';
 import { randomPath } from '../../../base/common/extpath.js';
 import { CancellationToken, CancellationTokenSource } from '../../../base/common/cancellation.js';
@@ -706,6 +707,10 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 
 	async showItemInFolder(windowId: number | undefined, path: string): Promise<void> {
 		shell.showItemInFolder(path);
+	}
+
+	async previewAudioTempo(_windowId: number | undefined, path: string, speed: number): Promise<VSBuffer> {
+		return previewAudioTempo(path, speed);
 	}
 
 	async startFileDrag(windowId: number | undefined, path: string, options?: INativeHostOptions): Promise<void> {

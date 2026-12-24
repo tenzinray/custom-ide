@@ -366,6 +366,7 @@ export interface ICommonNativeHostService {
 	 * still down. Does nothing for a path that doesn't exist.
 	 */
 	startFileDrag(path: string, options?: INativeHostOptions): Promise<void>;
+	previewAudioTempo(path: string, speed: number): Promise<VSBuffer>;
 	setRepresentedFilename(path: string, options?: INativeHostOptions): Promise<void>;
 	setDocumentEdited(edited: boolean, options?: INativeHostOptions): Promise<void>;
 	/**

@@ -144,6 +144,7 @@ export class TestNativeHostService implements INativeHostService {
 	async pickWorkspaceAndOpen(options: INativeOpenDialogOptions): Promise<void> { }
 	async showItemInFolder(path: string): Promise<void> { }
 	async startFileDrag(path: string): Promise<void> { }
+	async previewAudioTempo(): Promise<VSBuffer> { throw new Error('Not implemented'); }
 	async setRepresentedFilename(path: string): Promise<void> { }
 	async isAdmin(): Promise<boolean> { return false; }
 	async writeElevated(source: URI, target: URI): Promise<void> { }

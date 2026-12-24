@@ -13,16 +13,21 @@ import { FolderMediaKind } from '../common/folderMediaScan.js';
 import { folderMediaAudioSelectionScript } from './folderMediaAudioSelectionScript.js';
 import { folderMediaAudioScript } from './folderMediaAudioScript.js';
 import { folderMediaMixPlaybackScript } from './folderMediaMixPlaybackScript.js';
+import { folderMediaTempoScript } from './folderMediaTempoScript.js';
 import { folderMediaWaveformScript } from './folderMediaWaveformScript.js';
 import { galleryResourceDragScript } from './galleryResourceDragScript.js';
 
 export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: CuratedMedia, showDecisions = false): string {
 	const nonce = generateUuid();
-	const mixHeading = (section: 'background' | 'cues', label: string) => `<div class="mix-section-heading"><h2>${escape(label)}</h2><label class="mix-playback">${escape(localize('folderMedia.mixPlayback', "Playback"))}<select id="${section}-playback" aria-labelledby="${section}-playback-label"><option value="normal">${escape(localize('folderMedia.playbackNormal', "Normal"))}</option><option value="continue">${escape(localize('folderMedia.playbackContinue', "Continue"))}</option><option value="loop">${escape(localize('folderMedia.playbackLoop', "Loop"))}</option></select><span id="${section}-playback-label" hidden>${escape(localize('folderMedia.sectionPlayback', "{0} Playback", label))}</span></label></div>`;
+	const mixHeading = (section: 'background' | 'cues', label: string) => `<div class="mix-section-heading"><h2>${escape(label)}</h2><details class="section-controls"><summary>${escape(localize('folderMedia.controls', "Controls"))}</summary><div class="section-controls-panel"><label class="mix-playback">${escape(localize('folderMedia.mixPlayback', "Playback"))}<select id="${section}-playback" aria-labelledby="${section}-playback-label"><option value="normal">${escape(localize('folderMedia.playbackNormal', "Normal"))}</option><option value="continue">${escape(localize('folderMedia.playbackContinue', "Continue"))}</option><option value="loop">${escape(localize('folderMedia.playbackLoop', "Loop"))}</option></select><span id="${section}-playback-label" hidden>${escape(localize('folderMedia.sectionPlayback', "{0} Playback", label))}</span></label><label class="section-gain">${escape(localize('folderMedia.sectionGain', "Section Gain"))}<input id="${section}-gain" type="range" min="0" max="${maxAudioMixGain}" value="100"><output>0.00 dB</output></label></div></details></div>`;
 	const searchLabel = escape(kind === 'image' ? localize('folderMedia.searchImages', "Search Images") : localize('folderMedia.searchAudio', "Search Audio"));
 	const attachDecisionsLabel = escape(localize('folderMedia.attachDecisions', "Add Decisions File to Pi Chat"));
 	const actions = JSON.stringify(showDecisions ? curated?.actions ?? [] : []).replace(/</g, '\\u003c');
 	const labels = JSON.stringify({
+		trackOptions: localize('folderMedia.trackOptions', "Track Options"),
+		speed: localize('folderMedia.speed', "Speed"),
+		preparingSpeed: localize('folderMedia.preparingSpeed', "Preparing Preview…"),
+		speedUnavailable: localize('folderMedia.speedUnavailable', "Could not prepare speed preview. FFmpeg must be installed and the track must fit the in-memory preview limit."),
 		markPosition: localize('folderMedia.markPosition', "Mark Position"),
 		setStart: localize('folderMedia.setRangeStart', "Set Start"),
 		setEnd: localize('folderMedia.setRangeEnd', "Set End"),
@@ -47,7 +52,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webviewGenericCspSource}; media-src ${webviewGenericCspSource}; connect-src ${webviewGenericCspSource}; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webviewGenericCspSource}; media-src ${webviewGenericCspSource} blob:; connect-src ${webviewGenericCspSource}; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}';">
 <title>${escape(title)}</title>
 <style nonce="${nonce}">
 	[hidden] { display: none !important; }
@@ -78,7 +83,14 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	#folder-error { color: var(--vscode-errorForeground); }
 	#folder-error:empty { display: none; }
 	#files, #background-files { list-style: none; padding: 0; margin: 0; }
-	.mix-section-heading { display: flex; align-items: center; gap: 10px; margin: 18px 0 4px; }
+	.mix-section-heading { display: flex; align-items: center; gap: 10px; max-width: 820px; margin: 18px 0 4px; }
+	.section-controls, .track-options { position: relative; margin-inline-start: auto; }
+	.section-controls summary, .track-options summary { cursor: pointer; padding: 4px 8px; list-style: none; color: var(--vscode-descriptionForeground); }
+	.section-controls-panel, .track-options-panel { position: absolute; z-index: 3; inset-inline-end: 0; top: 100%; background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); padding: 8px; min-width: max-content; }
+	.section-controls-panel label, .track-options-panel label { display: flex; align-items: center; gap: 8px; }
+	.section-gain { margin-top: 8px; }
+	.track-heading { display: flex; align-items: center; gap: 8px; }
+	.track-heading .file { min-width: 0; }
 	.mix-section-heading h2 { font-size: 1.1em; margin: 0; }
 	.mix-playback { display: inline-flex; align-items: center; gap: 4px; color: var(--vscode-descriptionForeground); font-size: .85em; }
 	.mix-playback select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); font: inherit; }
@@ -153,7 +165,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	${showDecisions ? `<div class="decisions-bar" hidden><button id="decisions-path" type="button"></button><button id="attach-decisions" type="button" title="${attachDecisionsLabel}" aria-labelledby="attach-decisions-label"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5h11v8h-7l-4 3zM8 4.5v4m-2-2h4"/></svg></button><span id="attach-decisions-label" hidden>${attachDecisionsLabel}</span></div><p id="decision-error" role="alert"></p>` : ''}
 </header>
 ${curated?.background?.length ? `${mixHeading('background', localize('folderMedia.mixBackground', "Background Music"))}<ul id="background-files" class="audio"></ul>` : ''}
-${curated?.background !== undefined ? mixHeading('cues', localize('folderMedia.mixCues', "Cues")) : ''}
+${kind === 'audio' ? mixHeading('cues', curated?.background !== undefined ? localize('folderMedia.mixCues', "Cues") : localize('folderMedia.audioTracks', "Audio Tracks")) : ''}
 <ul id="files" class="${kind}"></ul>
 <p id="no-matches" class="fallback" role="status" hidden>${escape(localize('folderMedia.noSearchMatches', "No matching files in this view."))}</p>
 <footer><button id="more" type="button" hidden></button></footer>
@@ -176,8 +188,9 @@ ${curated?.background !== undefined ? mixHeading('cues', localize('folderMedia.m
 	};
 	const isImage = ${kind === 'image'};
 	const mix = ${curated?.background !== undefined};
-	const mixGainDb = ${JSON.stringify(curated?.background === undefined ? [] : Array.from({ length: maxAudioMixGain + 1 }, (_, value) => audioMixGainDb(value / 100)))};
+	const mixGainDb = ${JSON.stringify(kind !== 'audio' ? [] : Array.from({ length: maxAudioMixGain + 1 }, (_, value) => audioMixGainDb(value / 100)))};
 	const backgroundCount = ${curated?.background?.length ?? 0};
+	let galleryDone = false;
 	const trackCount = backgroundCount + ${curated?.files.length ?? 0};
 	const files = document.querySelector('#files');
 	const backgrounds = document.querySelector('#background-files');
@@ -225,7 +238,7 @@ ${curated?.background !== undefined ? mixHeading('cues', localize('folderMedia.m
 
 	${galleryResourceDragScript}
 
-	${kind === 'audio' ? folderMediaWaveformScript + folderMediaMixPlaybackScript + folderMediaAudioScript + folderMediaAudioSelectionScript : ''}
+	${kind === 'audio' ? folderMediaWaveformScript + folderMediaMixPlaybackScript + folderMediaTempoScript + folderMediaAudioScript + folderMediaAudioSelectionScript : ''}
 
 	const addFile = file => {
 		if (rows.has(file.index)) { return; }
@@ -253,9 +266,11 @@ ${curated?.background !== undefined ? mixHeading('cues', localize('folderMedia.m
 		}
 		open.append(make('span', 'name', file.name));
 		if (file.path !== file.name || !isImage) { open.append(make('span', 'path', !isImage ? file.resourcePath : file.path)); }
-		row.append(open);
+		const heading = isImage ? row : make('div', 'track-heading');
+		heading.append(open);
+		if (!isImage) { row.append(heading); }
 		if (file.text) { row.append(make('span', 'item-note', file.text)); }
-		if (!isImage) { addAudioTrack(row, file); }
+		if (!isImage) { addAudioTrack(row, file, heading); }
 		if (actions.length) {
 			const controls = make('div', 'media-actions');
 			const buttons = new Map();
@@ -291,7 +306,9 @@ ${curated?.background !== undefined ? mixHeading('cues', localize('folderMedia.m
 			return;
 		}
 		if (data?.type === 'decisions-error' && decisionError) { decisionError.textContent = data.message; return; }
+		if (data?.type === 'tempo-result' && !isImage) { audioTempoResults.get(data.index)?.(data); return; }
 		if (data?.type !== 'page') { return; }
+		galleryDone = data.done;
 		if (data.reset) {
 			if (!isImage) { resetAudioRows(); }
 			files.replaceChildren();

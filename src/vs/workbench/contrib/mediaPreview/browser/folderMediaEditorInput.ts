@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { VSBuffer } from '../../../../base/common/buffer.js';
 import { getWindow } from '../../../../base/browser/dom.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { MutableDisposable } from '../../../../base/common/lifecycle.js';
@@ -24,7 +25,7 @@ import { asWebviewUri } from '../../webview/common/webview.js';
 import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
 import { CuratedMedia, curatedMediaFilePath, folderMediaLimit } from '../common/curatedMedia.js';
 import { FolderMediaKind, FolderMediaListing, FolderMediaScan } from '../common/folderMediaScan.js';
-import { AUDIO_PREVIEW_EDITOR_ID, FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, IMAGE_PREVIEW_EDITOR_ID } from '../common/mediaPreview.js';
+import { AUDIO_PREVIEW_EDITOR_ID, FOLDER_MEDIA_AUDIO_TEMPO_COMMAND_ID, FOLDER_MEDIA_NATIVE_DRAG_COMMAND_ID, IMAGE_PREVIEW_EDITOR_ID } from '../common/mediaPreview.js';
 import { FolderMediaDecisionsService } from './folderMediaDecisionsService.js';
 import { setFolderMediaPositionDrag } from './folderMediaPositionDrag.js';
 import { folderMediaHtml } from './folderMediaWebview.js';
@@ -92,6 +93,11 @@ export class FolderMediaEditorInput extends WebviewInput {
 				void this.loadPage();
 			} else if (message?.type === 'folder' && !curated && typeof message.path === 'string') {
 				void this.changeFolder(message.path);
+			} else if (message?.type === 'preview-tempo' && isNative && kind === 'audio') {
+				const file = this.getDisplayedFile(message.index);
+				if (file?.scheme === Schemas.file && typeof message.speed === 'number' && Number.isInteger(message.request)) {
+					void this.previewTempo(file, message.index, message.request, message.speed);
+				}
 			} else if (message?.type === 'drag') {
 				const file = this.getDisplayedFile(message.index);
 				if (file) {
@@ -125,6 +131,20 @@ export class FolderMediaEditorInput extends WebviewInput {
 
 	getDisplayedFile(index: unknown): URI | undefined {
 		return typeof index === 'number' && Number.isInteger(index) ? this.listing?.files[index] : undefined;
+	}
+
+	private async previewTempo(file: URI, index: number, request: number, speed: number): Promise<void> {
+		try {
+			const result = await this.commands.executeCommand<VSBuffer | undefined>(FOLDER_MEDIA_AUDIO_TEMPO_COMMAND_ID, file, speed);
+			if (this.isDisposed() || !isEqual(this.getDisplayedFile(index), file)) { return; }
+			if (!result) { throw new Error('No audio preview data'); }
+			const bytes = Uint8Array.from(result.buffer).buffer;
+			void this.webview.postMessage({ type: 'tempo-result', index, request, bytes }, [bytes]);
+		} catch {
+			if (!this.isDisposed() && isEqual(this.getDisplayedFile(index), file)) {
+				void this.webview.postMessage({ type: 'tempo-result', index, request });
+			}
+		}
 	}
 
 	private async changeFolder(path: string): Promise<void> {

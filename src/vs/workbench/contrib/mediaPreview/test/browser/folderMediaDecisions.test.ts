@@ -63,7 +63,7 @@ suite('Folder Media Decisions', () => {
 			await new FolderMediaDecisionsService(files, repo, review).load(),
 			validateCuratedMedia({ ...payload, background: undefined }),
 			validateCuratedMedia({ ...payload, selection: undefined })?.selection,
-		], [[{ index: 0, path: paths[0], gainMultiplier: 1.5, gainDb: 3.52 }, { index: 1, path: paths[1], gainMultiplier: 0, gainDb: null }], undefined, undefined]);
+		], [[{ index: 0, path: paths[0], gainMultiplier: 1.5, gainDb: 3.52, role: 'background' }, { index: 1, path: paths[1], gainMultiplier: 0, gainDb: null, role: 'cue' }], undefined, undefined]);
 	});
 
 	test('reads legacy percentage gains without changing their playback level', async () => {
@@ -73,7 +73,7 @@ suite('Folder Media Decisions', () => {
 		const gains = new FolderMediaDecisionsService(files, repo, review);
 		await files.createFolder(dirname(gains.resource));
 		await files.createFile(gains.resource, VSBuffer.fromString(JSON.stringify({ decisions: [{ index: 0, path: paths[0], gain: 66 }] })));
-		assert.deepStrictEqual(await gains.load(), [{ index: 0, path: paths[0], gainMultiplier: 0.66, gainDb: -3.61 }]);
+		assert.deepStrictEqual(await gains.load(), [{ index: 0, path: paths[0], gainMultiplier: 0.66, gainDb: -3.61, role: 'cue' }]);
 	});
 
 	test('creates the results on first choice and restores the latest choice for each item', async () => {

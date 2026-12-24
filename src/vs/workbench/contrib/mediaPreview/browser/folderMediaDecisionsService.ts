@@ -14,7 +14,7 @@ import { CuratedMedia, curatedMediaFilePath } from '../common/curatedMedia.js';
 
 const writes = new SequencerByKey<string>();
 
-type MediaDecision = { readonly index: number; readonly path: string } & ({ readonly response: string } | { readonly position: number } | { readonly start: number; readonly end: number } | { readonly gainMultiplier: number; readonly gainDb: number | null });
+type MediaDecision = { readonly index: number; readonly path: string } & ({ readonly response: string } | { readonly position: number } | { readonly start: number; readonly end: number } | { readonly gainMultiplier: number; readonly gainDb: number | null; readonly role: 'background' | 'cue' });
 
 function isTimestamp(value: unknown): value is number {
 	return typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -64,7 +64,7 @@ export class FolderMediaDecisionsService {
 		if (this.media.selection === 'gain') {
 			const multiplier = gainMultiplier ?? (allowLegacy && typeof gain === 'number' && Number.isInteger(gain) && gain >= 0 && gain <= 100 ? gain / 100 : undefined);
 			if (typeof multiplier !== 'number' || !Number.isFinite(multiplier) || multiplier < 0 || multiplier > maxAudioMixGain / 100) { return undefined; }
-			return { index, path, gainMultiplier: multiplier, gainDb: audioMixGainDb(multiplier) };
+			return { index, path, gainMultiplier: multiplier, gainDb: audioMixGainDb(multiplier), role: index < (this.media.background?.length ?? 0) ? 'background' : 'cue' };
 		}
 		if (this.media.selection === 'position' && isTimestamp(position)) { return { index, path, position }; }
 		if (this.media.selection === 'range' && isTimestamp(start) && isTimestamp(end) && end > start) { return { index, path, start, end }; }
