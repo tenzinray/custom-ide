@@ -7,6 +7,7 @@ import { escape } from '../../../../base/common/strings.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { webviewGenericCspSource } from '../../webview/common/webview.js';
+import { isNative } from '../../../../base/common/platform.js';
 import { audioMixGainDb, maxAudioMixGain } from '../common/audioMixGain.js';
 import { CuratedMedia } from '../common/curatedMedia.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
@@ -19,7 +20,7 @@ import { galleryResourceDragScript } from './galleryResourceDragScript.js';
 
 export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: CuratedMedia, showDecisions = false): string {
 	const nonce = generateUuid();
-	const mixHeading = (section: 'background' | 'cues', label: string) => `<div class="mix-section-heading"><h2>${escape(label)}</h2><button type="button" class="audio-controls-toggle" aria-controls="${section}-controls" aria-expanded="false">${escape(localize('folderMedia.controls', "Controls"))}</button></div><div id="${section}-controls" class="section-controls-panel" hidden><label class="mix-playback">${escape(localize('folderMedia.mixPlayback', "Playback"))}<select id="${section}-playback" aria-labelledby="${section}-playback-label"><option value="normal">${escape(localize('folderMedia.playbackNormal', "Normal"))}</option><option value="continue">${escape(localize('folderMedia.playbackContinue', "Continue"))}</option><option value="loop">${escape(localize('folderMedia.playbackLoop', "Loop"))}</option></select><span id="${section}-playback-label" hidden>${escape(localize('folderMedia.sectionPlayback', "{0} Playback", label))}</span></label><label class="section-gain">${escape(localize('folderMedia.sectionGain', "Section Gain"))}<input id="${section}-gain" type="range" min="0" max="${maxAudioMixGain}" value="100"><output>0.00 dB</output></label></div>`;
+	const mixHeading = (section: 'background' | 'cues', label: string) => `<div class="mix-section-heading"><h2>${escape(label)}</h2><button type="button" class="audio-controls-toggle" aria-controls="${section}-controls" aria-expanded="false">${escape(localize('folderMedia.controls', "Controls"))}</button></div><div id="${section}-controls" class="section-controls-panel" hidden><label class="mix-playback">${escape(localize('folderMedia.mixPlayback', "Playback"))}<select id="${section}-playback" aria-labelledby="${section}-playback-label"><option value="normal">${escape(localize('folderMedia.playbackNormal', "Normal"))}</option><option value="continue">${escape(localize('folderMedia.playbackContinue', "Continue"))}</option><option value="loop">${escape(localize('folderMedia.playbackLoop', "Loop"))}</option></select><span id="${section}-playback-label" hidden>${escape(localize('folderMedia.sectionPlayback', "{0} Playback", label))}</span></label><label class="section-gain">${escape(localize('folderMedia.sectionGain', "Section Gain"))}<input id="${section}-gain" type="range" min="0" max="${maxAudioMixGain}" value="100"><output>0.00 dB</output></label><label class="track-speed">${escape(localize('folderMedia.sectionSpeed', "Section Speed"))}<input id="${section}-speed" type="range" min="0.5" max="2" step="0.05" value="1" ${isNative ? '' : 'disabled'}><output>1.00×</output></label><label><input id="${section}-show-track-controls" type="checkbox">${escape(localize('folderMedia.showTrackControls', "Show All Track Controls"))}</label></div>`;
 	const searchLabel = escape(kind === 'image' ? localize('folderMedia.searchImages', "Search Images") : localize('folderMedia.searchAudio', "Search Audio"));
 	const attachDecisionsLabel = escape(localize('folderMedia.attachDecisions', "Add Decisions File to Pi Chat"));
 	const actions = JSON.stringify(showDecisions ? curated?.actions ?? [] : []).replace(/</g, '\\u003c');
@@ -237,10 +238,12 @@ ${kind === 'audio' ? mixHeading('cues', curated?.background !== undefined ? loca
 	};
 
 	const bindAudioControls = (button, panel) => {
-		button.addEventListener('click', () => {
-			panel.hidden = !panel.hidden;
-			button.setAttribute('aria-expanded', String(!panel.hidden));
-		});
+		const setVisible = visible => {
+			panel.hidden = !visible;
+			button.setAttribute('aria-expanded', String(visible));
+		};
+		button.addEventListener('click', () => setVisible(panel.hidden));
+		return setVisible;
 	};
 	for (const button of document.querySelectorAll('.mix-section-heading .audio-controls-toggle')) {
 		bindAudioControls(button, document.getElementById(button.getAttribute('aria-controls')));

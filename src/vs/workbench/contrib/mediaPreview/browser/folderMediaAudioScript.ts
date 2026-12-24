@@ -162,7 +162,7 @@ export const folderMediaAudioScript = String.raw`
 			durationLabel.textContent = total ? timeLabel(total) : '–:––';
 			seek.setAttribute('aria-valuetext', clock.textContent);
 			renderSelection?.();
-			const paused = (player.paused || player.ended) && !playRequested;
+			const paused = (player.paused || player.ended) && !playRequested && !resumeAfterTempo;
 			toggle.classList.toggle('is-playing', !paused);
 			if (mix) { row.classList.toggle('is-mix-playing', !player.paused && !player.ended && !unavailable); }
 			const label = paused ? labels.play : labels.pause;
@@ -181,6 +181,15 @@ export const folderMediaAudioScript = String.raw`
 		const play = async () => {
 			if (unavailable || (!player.paused && !player.ended) || playRequested) { return; }
 			if (!mix && playing !== player) { playing?.pause(); playing = player; }
+			if (tempoControls.rate !== tempo) {
+				resumeAfterTempo = true;
+				// Unlock the audio context while the Play gesture is still active.
+				mixAudioContext ??= new AudioContext();
+				void mixAudioContext.resume().catch(() => {});
+				tempoControls.prepare();
+				update();
+				return;
+			}
 			playRequested = true;
 			update();
 			try {
@@ -197,7 +206,8 @@ export const folderMediaAudioScript = String.raw`
 			finally { playRequested = false; update(); }
 		};
 		toggle.addEventListener('click', () => {
-			if ((!player.paused && !player.ended) || playRequested) {
+			if ((!player.paused && !player.ended) || playRequested || resumeAfterTempo) {
+				resumeAfterTempo = false;
 				playRequested = false;
 				player.pause();
 				update();
@@ -214,6 +224,12 @@ export const folderMediaAudioScript = String.raw`
 			const total = duration();
 			if (total) { seekTo(Number(seek.value)); }
 		});
+		const resumeTempoPlayback = () => {
+			if (!resumeAfterTempo) { return; }
+			resumeAfterTempo = false;
+			if (mix || playing === player) { void play(); }
+			else { update(); }
+		};
 		player.addEventListener('loadedmetadata', () => {
 			if (seekPending !== undefined) {
 				const total = duration();
@@ -223,7 +239,7 @@ export const folderMediaAudioScript = String.raw`
 				initialCue = false;
 			}
 			update();
-			if (resumeAfterTempo) { resumeAfterTempo = false; void play(); }
+			resumeTempoPlayback();
 		});
 		const options = make('button', 'audio-controls-toggle', '⋯');
 		options.type = 'button';
@@ -233,9 +249,9 @@ export const folderMediaAudioScript = String.raw`
 		optionsPanel.id = 'track-options-' + file.index;
 		optionsPanel.hidden = true;
 		options.setAttribute('aria-controls', optionsPanel.id);
-		bindAudioControls(options, optionsPanel);
+		const setControlsVisible = bindAudioControls(options, optionsPanel);
 		heading.append(options);
-		addTempoControls(optionsPanel, file, (url, rate) => {
+		const tempoControls = addTempoControls(optionsPanel, file, (url, rate) => {
 			const position = positionInSource();
 			resumeAfterTempo ||= !player.paused && !player.ended;
 			player.pause();
@@ -244,6 +260,9 @@ export const folderMediaAudioScript = String.raw`
 			tempo = rate;
 			player.preload = 'metadata';
 			player.src = url;
+			update();
+		}, () => resumeAfterTempo || (!player.paused && !player.ended), resumeTempoPlayback, () => {
+			resumeAfterTempo = false;
 			update();
 		});
 		player.addEventListener('playing', () => {
@@ -326,7 +345,7 @@ export const folderMediaAudioScript = String.raw`
 			const cue = file.startAt ?? 0;
 			seekTo(cue < (duration() ?? Infinity) ? cue : 0, true);
 			await play();
-		}, setTrackGain);
+		}, setTrackGain, tempoControls.setSpeed, setControlsVisible);
 		audioObserver.observe(controls);
 		update();
 	};

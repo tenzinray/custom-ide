@@ -13,10 +13,10 @@ export const folderMediaTempoScript = String.raw`
 		for (const url of tempoUrls) { URL.revokeObjectURL(url); }
 		tempoUrls.clear();
 	};
-	const addTempoControls = (panel, file, apply) => {
+	const addTempoControls = (panel, file, apply, isPlaying, onUnchanged, onFailure) => {
 		const label = make('label', 'track-speed', labels.speed);
 		const speed = make('input');
-		speed.type = 'range'; speed.min = '.5'; speed.max = '2'; speed.step = '.05'; speed.value = '1';
+		speed.type = 'range'; speed.min = '.5'; speed.max = '2'; speed.step = '.05'; speed.value = file.nativeDrag ? sectionSpeed(file.index) : 1;
 		speed.disabled = !file.nativeDrag;
 		const output = make('output');
 		const updateSpeed = () => {
@@ -27,6 +27,7 @@ export const folderMediaTempoScript = String.raw`
 		status.setAttribute('role', 'status');
 		let current = 1;
 		let url;
+		let pendingRate;
 		const replace = (rate, bytes) => {
 			const previous = url;
 			url = bytes ? URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })) : undefined;
@@ -36,26 +37,43 @@ export const folderMediaTempoScript = String.raw`
 			current = rate;
 		};
 		speed.addEventListener('input', updateSpeed);
-		speed.addEventListener('change', () => {
+		const prepare = () => {
 			const rate = speed.valueAsNumber;
+			if (!file.nativeDrag || rate === pendingRate) { return; }
 			if (!Number.isFinite(rate) || rate < .5 || rate > 2) { speed.value = current; updateSpeed(); return; }
 			audioTempoResults.delete(file.index);
+			pendingRate = undefined;
 			status.textContent = '';
-			if (rate === current) { return; }
+			if (rate === current) { onUnchanged(); return; }
 			if (rate === 1) { replace(1); return; }
 			const request = ++tempoRequest;
+			pendingRate = rate;
 			status.textContent = labels.preparingSpeed;
 			audioTempoResults.set(file.index, data => {
 				if (data.request !== request) { return; }
 				audioTempoResults.delete(file.index);
-				if (!data.bytes) { speed.value = current; updateSpeed(); status.textContent = labels.speedUnavailable; return; }
+				pendingRate = undefined;
+				if (!data.bytes) { speed.value = current; updateSpeed(); status.textContent = labels.speedUnavailable; onFailure(); return; }
 				status.textContent = '';
 				replace(rate, data.bytes);
 			});
 			vscode.postMessage({ type: 'preview-tempo', index: file.index, request, speed: rate });
-		});
+		};
+		const setSpeed = rate => {
+			if (!file.nativeDrag) { return; }
+			speed.value = rate;
+			updateSpeed();
+			if (isPlaying()) { prepare(); }
+			else if (pendingRate !== rate) {
+				audioTempoResults.delete(file.index);
+				pendingRate = undefined;
+				status.textContent = '';
+			}
+		};
+		speed.addEventListener('change', () => setSpeed(speed.valueAsNumber));
 		updateSpeed();
 		label.append(speed, output);
 		panel.append(label, status);
+		return { setSpeed, prepare, get rate() { return speed.valueAsNumber; } };
 	};
 `;
