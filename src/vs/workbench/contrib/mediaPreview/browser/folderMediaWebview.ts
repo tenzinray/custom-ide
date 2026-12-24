@@ -27,6 +27,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		setEnd: localize('folderMedia.setRangeEnd', "Set End"),
 		endAfterStart: localize('folderMedia.endAfterStart', "Seek to a point after the start."),
 		gain: localize('folderMedia.mixGain', "Gain"),
+		saveGain: localize('folderMedia.mixSaveGain', "Save Gain"),
+		gainSaved: localize('folderMedia.mixGainSaved', "Gain Saved"),
 		play: localize('folderMedia.play', "Play"),
 		pause: localize('folderMedia.pause', "Pause"),
 		seek: localize('folderMedia.seek', "Seek"),
@@ -80,6 +82,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	.track-gain { display: flex; align-items: center; gap: 8px; margin: 4px 0 0 42px; color: var(--vscode-descriptionForeground); font-size: .85em; }
 	.track-gain input { width: 120px; accent-color: var(--vscode-textLink-foreground); }
 	.track-gain output { font-variant-numeric: tabular-nums; }
+	.track-gain-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 0 42px; }
+	.track-gain-save .track-gain { margin: 0; }
 	#files.image { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile-size, 200px), 100%), 1fr)); gap: 14px; }
 	.gallery-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; column-gap: 16px; }
 	.grid-size { display: inline-flex; align-items: center; gap: 8px; font-size: .85em; color: var(--vscode-descriptionForeground); }

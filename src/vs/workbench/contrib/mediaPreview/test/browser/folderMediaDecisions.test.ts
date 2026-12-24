@@ -47,6 +47,24 @@ suite('Folder Media Decisions', () => {
 		], [[{ index: 0, path: paths[0], position: 1.234 }], [{ index: 0, path: paths[0], start: 2.125, end: 4.5 }], undefined]);
 	});
 
+	test('saves gain decisions for both background tracks and cues in display order', async () => {
+		const files = store.add(new FileService(new NullLogService()));
+		store.add(files.registerProvider(repo.scheme, store.add(new InMemoryFileSystemProvider())));
+		const payload = { kind: 'audio', background: [paths[0]], files: [paths[1]], selection: 'gain' };
+		const review = validateCuratedMedia(payload)!;
+		const gains = new FolderMediaDecisionsService(files, repo, review);
+		await assert.rejects(gains.save(0, { gain: 101 }));
+		await assert.rejects(gains.save(0, { gain: '24' }));
+		assert.strictEqual(await files.exists(gains.resource), false);
+		await gains.save(0, { gain: 24 });
+		await gains.save(1, { gain: 0 });
+		assert.deepStrictEqual([
+			await new FolderMediaDecisionsService(files, repo, review).load(),
+			validateCuratedMedia({ ...payload, background: undefined }),
+			validateCuratedMedia({ ...payload, selection: undefined })?.selection,
+		], [[{ index: 0, path: paths[0], gain: 24 }, { index: 1, path: paths[1], gain: 0 }], undefined, undefined]);
+	});
+
 	test('creates the results on first choice and restores the latest choice for each item', async () => {
 		const files = store.add(new FileService(new NullLogService()));
 		store.add(files.registerProvider(repo.scheme, store.add(new InMemoryFileSystemProvider())));

@@ -36,8 +36,8 @@ export interface CuratedMedia {
 	readonly text?: string;
 	/** Optional choices repeated on each item. The last choice for an item is saved. */
 	readonly actions?: readonly CuratedMediaAction[];
-	/** Audio only. Record a playhead position or start/end range instead of action choices. */
-	readonly selection?: 'position' | 'range';
+	/** Audio only. Record a position or range in a review, or a per-track gain percentage in a mix. */
+	readonly selection?: 'position' | 'range' | 'gain';
 }
 
 const matchesMedia = { image: parse(IMAGE_PREVIEW_FILE_PATTERN), audio: parse(AUDIO_PREVIEW_FILE_PATTERN) };
@@ -62,7 +62,7 @@ export function validateCuratedMedia(value: unknown): CuratedMedia | undefined {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) { return undefined; }
 	const { kind, files, title, text, actions, selection, background } = value as Record<string, unknown>;
 	if (Object.keys(value).some(key => !['kind', 'files', 'title', 'text', 'actions', 'selection', 'background'].includes(key)) || (kind !== 'image' && kind !== 'audio') || !Array.isArray(files) || !files.length || files.length > folderMediaLimit) { return undefined; }
-	if (background !== undefined && (kind !== 'audio' || !Array.isArray(background) || files.length + background.length > folderMediaLimit || selection !== undefined || (Array.isArray(actions) && actions.length))) { return undefined; }
+	if (background !== undefined && (kind !== 'audio' || !Array.isArray(background) || files.length + background.length > folderMediaLimit || (selection !== undefined && selection !== 'gain') || (Array.isArray(actions) && actions.length))) { return undefined; }
 	for (const file of [...files, ...(Array.isArray(background) ? background : [])] as unknown[]) {
 		let path: unknown = file;
 		if (file && typeof file === 'object' && !Array.isArray(file)) {
@@ -75,10 +75,12 @@ export function validateCuratedMedia(value: unknown): CuratedMedia | undefined {
 	}
 	if ((title !== undefined && (typeof title !== 'string' || title.length > 160)) || (text !== undefined && (typeof text !== 'string' || text.length > 8000))) { return undefined; }
 	if (actions !== undefined && (!Array.isArray(actions) || actions.length > 12 || !actions.every(isCuratedMediaAction) || new Set(actions.map(action => action.value)).size !== actions.length)) { return undefined; }
+	if (Array.isArray(background)) {
+		return selection === 'gain' ? { kind, files, title, text, background, selection } : { kind, files, title, text, background };
+	}
 	if (selection !== undefined) {
 		if (kind !== 'audio' || (selection !== 'position' && selection !== 'range') || actions?.length) { return undefined; }
 		return { kind, files, title, text, selection };
 	}
-	if (Array.isArray(background)) { return { kind, files, title, text, background }; }
 	return actions?.length ? { kind, files, title, text, actions } : { kind, files, title, text };
 }

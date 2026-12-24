@@ -225,12 +225,35 @@ export const folderMediaAudioScript = String.raw`
 			gain.value = 100;
 			gain.setAttribute('aria-label', labels.gain + ': ' + file.name);
 			const output = make('output', '', '100%');
-			gain.addEventListener('input', () => {
+			const updateGain = () => {
 				player.volume = gain.valueAsNumber / 100;
 				output.value = gain.value + '%';
-			});
+			};
 			label.append(gain, output);
-			row.append(label);
+			if (selection === 'gain') {
+				const save = make('button', 'media-action');
+				save.type = 'button';
+				let dirty = false;
+				const sync = () => {
+					const saved = decisions.get(file.index)?.gain;
+					if (!dirty && saved !== undefined) { gain.value = saved; }
+					const matches = saved === gain.valueAsNumber;
+					if (matches) { dirty = false; }
+					save.disabled = matches;
+					save.textContent = matches ? labels.gainSaved : labels.saveGain;
+					updateGain();
+				};
+				gain.addEventListener('input', () => { dirty = true; sync(); });
+				save.addEventListener('click', () => vscode.postMessage({ type: 'decision', index: file.index, gain: gain.valueAsNumber }));
+				selectionRows.set(file.index, sync);
+				const controls = make('div', 'track-gain-save');
+				controls.append(label, save);
+				row.append(controls);
+				sync();
+			} else {
+				gain.addEventListener('input', updateGain);
+				row.append(label);
+			}
 		}
 		tracks.set(controls, {
 			file, player,
@@ -245,7 +268,7 @@ export const folderMediaAudioScript = String.raw`
 				if (!unavailable) { hint.classList.add('is-warning'); hint.textContent = message; }
 			},
 		});
-		const renderSelection = selection ? addAudioSelection(row, waveform, file.index, () => seekPending ?? player.currentTime, () => unavailable ? undefined : duration()) : undefined;
+		const renderSelection = selection === 'position' || selection === 'range' ? addAudioSelection(row, waveform, file.index, () => seekPending ?? player.currentTime, () => unavailable ? undefined : duration()) : undefined;
 		if (mix) {
 			registerMixTrack(file.index, player, async () => {
 				if (unavailable || (!player.paused && !player.ended) || playRequested) { return; }

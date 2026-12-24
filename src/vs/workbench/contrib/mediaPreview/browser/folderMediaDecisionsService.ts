@@ -13,7 +13,7 @@ import { CuratedMedia, curatedMediaFilePath } from '../common/curatedMedia.js';
 
 const writes = new SequencerByKey<string>();
 
-type MediaDecision = { readonly index: number; readonly path: string } & ({ readonly response: string } | { readonly position: number } | { readonly start: number; readonly end: number });
+type MediaDecision = { readonly index: number; readonly path: string } & ({ readonly response: string } | { readonly position: number } | { readonly start: number; readonly end: number } | { readonly gain: number });
 
 function isTimestamp(value: unknown): value is number {
 	return typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -26,7 +26,7 @@ export class FolderMediaDecisionsService {
 	private readonly responses: ReadonlySet<string>;
 
 	constructor(private readonly files: IFileService, repo: URI, private readonly media: CuratedMedia) {
-		this.paths = media.files.map(curatedMediaFilePath);
+		this.paths = [...(media.background ?? []), ...media.files].map(curatedMediaFilePath);
 		this.responses = new Set(media.actions?.map(action => action.value));
 		const hash = new StringSHA1();
 		hash.update(JSON.stringify(media));
@@ -59,7 +59,8 @@ export class FolderMediaDecisionsService {
 	private parseDecision(index: number, value: unknown): MediaDecision | undefined {
 		const path = this.paths[index];
 		if (!Number.isInteger(index) || !path || !value || typeof value !== 'object') { return undefined; }
-		const { response, position, start, end } = value as Record<string, unknown>;
+		const { response, position, start, end, gain } = value as Record<string, unknown>;
+		if (this.media.selection === 'gain' && typeof gain === 'number' && Number.isInteger(gain) && gain >= 0 && gain <= 100) { return { index, path, gain }; }
 		if (this.media.selection === 'position' && isTimestamp(position)) { return { index, path, position }; }
 		if (this.media.selection === 'range' && isTimestamp(start) && isTimestamp(end) && end > start) { return { index, path, start, end }; }
 		if (!this.media.selection && typeof response === 'string' && this.responses.has(response)) { return { index, path, response }; }
