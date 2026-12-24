@@ -225,7 +225,17 @@ export const folderMediaAudioScript = String.raw`
 			update();
 			if (resumeAfterTempo) { resumeAfterTempo = false; void play(); }
 		});
-		addTempoControls(heading, file, (url, rate) => {
+		const options = make('button', 'audio-controls-toggle', '⋯');
+		options.type = 'button';
+		options.setAttribute('aria-label', labels.trackOptions + ': ' + file.name);
+		options.setAttribute('aria-expanded', 'false');
+		const optionsPanel = make('div', 'track-options-panel');
+		optionsPanel.id = 'track-options-' + file.index;
+		optionsPanel.hidden = true;
+		options.setAttribute('aria-controls', optionsPanel.id);
+		bindAudioControls(options, optionsPanel);
+		heading.append(options);
+		addTempoControls(optionsPanel, file, (url, rate) => {
 			const position = positionInSource();
 			resumeAfterTempo ||= !player.paused && !player.ended;
 			player.pause();
@@ -253,8 +263,8 @@ export const folderMediaAudioScript = String.raw`
 		timing.append(clock);
 		if (reset) { timing.append(reset); }
 		controls.append(toggle, waveform, timing);
-		row.append(controls, hint, player);
-		if (mix) {
+		row.append(controls, hint, optionsPanel, player);
+		{
 			const label = make('label', 'track-gain', labels.gain);
 			const gain = make('input');
 			gain.type = 'range';
@@ -273,8 +283,6 @@ export const folderMediaAudioScript = String.raw`
 				const save = make('button', 'media-action');
 				save.type = 'button';
 				save.textContent = labels.saveGain;
-				const savedStatus = make('span', 'track-selection-label');
-				savedStatus.setAttribute('role', 'status');
 				let dirty = false;
 				const sync = () => {
 					const saved = decisions.get(file.index);
@@ -283,21 +291,19 @@ export const folderMediaAudioScript = String.raw`
 					const matches = savedValue === gain.valueAsNumber;
 					if (matches) { dirty = false; }
 					save.disabled = matches;
-					savedStatus.textContent = saved ? labels.gainSaved.replace('{0}', formatMixGain(saved.gainDb)) : labels.gainNotSaved;
+					save.textContent = matches ? labels.gainSaved : labels.saveGain;
 					updateGain();
 				};
 				setTrackGain = value => { gain.value = value; dirty = true; sync(); };
 				gain.addEventListener('input', () => { dirty = true; sync(); });
 				save.addEventListener('click', () => vscode.postMessage({ type: 'decision', index: file.index, gainMultiplier: gain.valueAsNumber / 100 }));
 				selectionRows.set(file.index, sync);
-				const controls = make('div', 'track-gain-save');
-				controls.append(label, save, savedStatus);
-				row.append(controls);
+				optionsPanel.prepend(label, save);
 				sync();
 			} else {
 				setTrackGain = value => { gain.value = value; updateGain(); };
 				gain.addEventListener('input', updateGain);
-				row.append(label);
+				optionsPanel.prepend(label);
 				updateGain();
 			}
 		}

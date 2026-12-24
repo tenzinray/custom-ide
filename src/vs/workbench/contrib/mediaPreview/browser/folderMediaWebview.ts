@@ -19,7 +19,7 @@ import { galleryResourceDragScript } from './galleryResourceDragScript.js';
 
 export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: CuratedMedia, showDecisions = false): string {
 	const nonce = generateUuid();
-	const mixHeading = (section: 'background' | 'cues', label: string) => `<div class="mix-section-heading"><h2>${escape(label)}</h2><details class="section-controls"><summary>${escape(localize('folderMedia.controls', "Controls"))}</summary><div class="section-controls-panel"><label class="mix-playback">${escape(localize('folderMedia.mixPlayback', "Playback"))}<select id="${section}-playback" aria-labelledby="${section}-playback-label"><option value="normal">${escape(localize('folderMedia.playbackNormal', "Normal"))}</option><option value="continue">${escape(localize('folderMedia.playbackContinue', "Continue"))}</option><option value="loop">${escape(localize('folderMedia.playbackLoop', "Loop"))}</option></select><span id="${section}-playback-label" hidden>${escape(localize('folderMedia.sectionPlayback', "{0} Playback", label))}</span></label><label class="section-gain">${escape(localize('folderMedia.sectionGain', "Section Gain"))}<input id="${section}-gain" type="range" min="0" max="${maxAudioMixGain}" value="100"><output>0.00 dB</output></label></div></details></div>`;
+	const mixHeading = (section: 'background' | 'cues', label: string) => `<div class="mix-section-heading"><h2>${escape(label)}</h2><button type="button" class="audio-controls-toggle" aria-controls="${section}-controls" aria-expanded="false">${escape(localize('folderMedia.controls', "Controls"))}</button></div><div id="${section}-controls" class="section-controls-panel" hidden><label class="mix-playback">${escape(localize('folderMedia.mixPlayback', "Playback"))}<select id="${section}-playback" aria-labelledby="${section}-playback-label"><option value="normal">${escape(localize('folderMedia.playbackNormal', "Normal"))}</option><option value="continue">${escape(localize('folderMedia.playbackContinue', "Continue"))}</option><option value="loop">${escape(localize('folderMedia.playbackLoop', "Loop"))}</option></select><span id="${section}-playback-label" hidden>${escape(localize('folderMedia.sectionPlayback', "{0} Playback", label))}</span></label><label class="section-gain">${escape(localize('folderMedia.sectionGain', "Section Gain"))}<input id="${section}-gain" type="range" min="0" max="${maxAudioMixGain}" value="100"><output>0.00 dB</output></label></div>`;
 	const searchLabel = escape(kind === 'image' ? localize('folderMedia.searchImages', "Search Images") : localize('folderMedia.searchAudio', "Search Audio"));
 	const attachDecisionsLabel = escape(localize('folderMedia.attachDecisions', "Add Decisions File to Pi Chat"));
 	const actions = JSON.stringify(showDecisions ? curated?.actions ?? [] : []).replace(/</g, '\\u003c');
@@ -34,8 +34,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		endAfterStart: localize('folderMedia.endAfterStart', "Seek to a point after the start."),
 		gain: localize('folderMedia.mixGain', "Gain"),
 		saveGain: localize('folderMedia.mixSaveGain', "Save Gain"),
-		gainSaved: localize('folderMedia.mixGainSaved', "Saved: {0}"),
-		gainNotSaved: localize('folderMedia.mixGainNotSaved', "Not Saved"),
+		gainSaved: localize('folderMedia.mixGainSavedButton', "Saved"),
 		gainMuted: localize('folderMedia.mixGainMuted', "−∞ dB (Mute)"),
 		gainDb: localize('folderMedia.mixGainDb', "{0} dB"),
 		play: localize('folderMedia.play', "Play"),
@@ -84,22 +83,23 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	#folder-error:empty { display: none; }
 	#files, #background-files { list-style: none; padding: 0; margin: 0; }
 	.mix-section-heading { display: flex; align-items: center; gap: 10px; max-width: 820px; margin: 18px 0 4px; }
-	.section-controls, .track-options { position: relative; margin-inline-start: auto; }
-	.section-controls summary, .track-options summary { cursor: pointer; padding: 4px 8px; list-style: none; color: var(--vscode-descriptionForeground); }
-	.section-controls-panel, .track-options-panel { position: absolute; z-index: 3; inset-inline-end: 0; top: 100%; background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); padding: 8px; min-width: max-content; }
+	.audio-controls-toggle { flex: none; margin-inline-start: auto; cursor: pointer; padding: 4px 8px; border: 0; border-radius: var(--vscode-cornerRadius-small, 4px); background: transparent; color: var(--vscode-descriptionForeground); font: inherit; }
+	.audio-controls-toggle:hover, .audio-controls-toggle[aria-expanded="true"] { background: var(--vscode-toolbar-hoverBackground); }
+	.audio-controls-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+	.section-controls-panel, .track-options-panel { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 820px; margin: 4px 0 8px; padding: 8px; background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border, transparent)); border-radius: var(--vscode-cornerRadius-small, 4px); }
 	.section-controls-panel label, .track-options-panel label { display: flex; align-items: center; gap: 8px; }
-	.section-gain { margin-top: 8px; }
+	.section-gain input, .track-gain input { accent-color: var(--vscode-textLink-foreground); }
+	.track-speed input { width: 120px; accent-color: var(--vscode-charts-orange, #d18616); }
+	.track-speed output { font-variant-numeric: tabular-nums; }
 	.track-heading { display: flex; align-items: center; gap: 8px; }
 	.track-heading .file { min-width: 0; }
 	.mix-section-heading h2 { font-size: 1.1em; margin: 0; }
 	.mix-playback { display: inline-flex; align-items: center; gap: 4px; color: var(--vscode-descriptionForeground); font-size: .85em; }
 	.mix-playback select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); font: inherit; }
 	#background-files { max-width: 820px; }
-	.track-gain { display: flex; align-items: center; gap: 8px; margin: 4px 0 0 42px; color: var(--vscode-descriptionForeground); font-size: .85em; }
-	.track-gain input { width: 120px; accent-color: var(--vscode-textLink-foreground); }
+	.track-gain { display: flex; align-items: center; gap: 8px; color: var(--vscode-descriptionForeground); font-size: .85em; }
+	.track-gain input { width: 120px; }
 	.track-gain output { font-variant-numeric: tabular-nums; }
-	.track-gain-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 0 42px; }
-	.track-gain-save .track-gain { margin: 0; }
 	#files.image { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile-size, 200px), 100%), 1fr)); gap: 14px; }
 	.gallery-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; column-gap: 16px; }
 	.grid-size { display: inline-flex; align-items: center; gap: 8px; font-size: .85em; color: var(--vscode-descriptionForeground); }
@@ -235,6 +235,16 @@ ${kind === 'audio' ? mixHeading('cues', curated?.background !== undefined ? loca
 		if (text) { node.textContent = text; }
 		return node;
 	};
+
+	const bindAudioControls = (button, panel) => {
+		button.addEventListener('click', () => {
+			panel.hidden = !panel.hidden;
+			button.setAttribute('aria-expanded', String(!panel.hidden));
+		});
+	};
+	for (const button of document.querySelectorAll('.mix-section-heading .audio-controls-toggle')) {
+		bindAudioControls(button, document.getElementById(button.getAttribute('aria-controls')));
+	}
 
 	${galleryResourceDragScript}
 
