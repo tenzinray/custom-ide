@@ -11,11 +11,13 @@ import { CuratedMedia } from '../common/curatedMedia.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
 import { folderMediaAudioSelectionScript } from './folderMediaAudioSelectionScript.js';
 import { folderMediaAudioScript } from './folderMediaAudioScript.js';
+import { folderMediaMixPlaybackScript } from './folderMediaMixPlaybackScript.js';
 import { folderMediaWaveformScript } from './folderMediaWaveformScript.js';
 import { galleryResourceDragScript } from './galleryResourceDragScript.js';
 
 export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: CuratedMedia, showDecisions = false): string {
 	const nonce = generateUuid();
+	const mixHeading = (section: 'background' | 'cues', label: string) => `<div class="mix-section-heading"><h2>${escape(label)}</h2><label class="mix-playback">${escape(localize('folderMedia.mixPlayback', "Playback"))}<select id="${section}-playback" aria-labelledby="${section}-playback-label"><option value="normal">${escape(localize('folderMedia.playbackNormal', "Normal"))}</option><option value="continue">${escape(localize('folderMedia.playbackContinue', "Continue"))}</option><option value="loop">${escape(localize('folderMedia.playbackLoop', "Loop"))}</option></select><span id="${section}-playback-label" hidden>${escape(localize('folderMedia.sectionPlayback', "{0} Playback", label))}</span></label></div>`;
 	const searchLabel = escape(kind === 'image' ? localize('folderMedia.searchImages', "Search Images") : localize('folderMedia.searchAudio', "Search Audio"));
 	const attachDecisionsLabel = escape(localize('folderMedia.attachDecisions', "Add Decisions File to Pi Chat"));
 	const actions = JSON.stringify(showDecisions ? curated?.actions ?? [] : []).replace(/</g, '\\u003c');
@@ -70,7 +72,10 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	#folder-error { color: var(--vscode-errorForeground); }
 	#folder-error:empty { display: none; }
 	#files, #background-files { list-style: none; padding: 0; margin: 0; }
-	.mix-heading { font-size: 1.1em; margin: 18px 0 4px; }
+	.mix-section-heading { display: flex; align-items: center; gap: 10px; margin: 18px 0 4px; }
+	.mix-section-heading h2 { font-size: 1.1em; margin: 0; }
+	.mix-playback { display: inline-flex; align-items: center; gap: 4px; color: var(--vscode-descriptionForeground); font-size: .85em; }
+	.mix-playback select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); font: inherit; }
 	#background-files { max-width: 820px; }
 	.track-gain { display: flex; align-items: center; gap: 8px; margin: 4px 0 0 42px; color: var(--vscode-descriptionForeground); font-size: .85em; }
 	.track-gain input { width: 120px; accent-color: var(--vscode-textLink-foreground); }
@@ -81,7 +86,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	.grid-size input { width: 104px; accent-color: var(--vscode-textLink-foreground); }
 	#files.audio { max-width: 820px; }
 	.audio li { padding: 12px; border: 1px solid transparent; border-bottom-color: var(--vscode-widget-border, transparent); border-radius: var(--vscode-cornerRadius-small, 4px); }
-	.audio li.is-current { background: var(--vscode-list-inactiveSelectionBackground); border-color: var(--vscode-contrastActiveBorder, transparent); }
+	.audio li.is-current, .audio li.is-mix-playing { background: var(--vscode-list-inactiveSelectionBackground); border-color: var(--vscode-contrastActiveBorder, transparent); }
 	.file, #more { border: 0; border-radius: var(--vscode-cornerRadius-small, 4px); font: inherit; cursor: pointer; }
 	.file { display: block; width: 100%; text-align: left; background: transparent; padding: 0; color: var(--vscode-textLink-foreground); }
 	.file:hover .name { text-decoration: underline; }
@@ -115,7 +120,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	.waveform:not(.has-peaks)::before, .waveform:not(.has-peaks) .played-waveform::before { content: ''; position: absolute; inset: calc(50% - 1px) 0; background: currentColor; }
 	.played-waveform { color: var(--vscode-textLink-foreground); clip-path: inset(0 calc(100% - var(--played, 0%)) 0 0); }
 	.waveform-playhead { position: absolute; inset: 3px auto 3px clamp(0px, var(--played, 0%), calc(100% - 1px)); width: 1px; background: var(--vscode-textLink-foreground); pointer-events: none; visibility: hidden; }
-	.is-current .waveform-playhead, .waveform:has(.waveform-seek:focus-visible) .waveform-playhead { visibility: visible; }
+	.is-current .waveform-playhead, .is-mix-playing .waveform-playhead, .waveform:has(.waveform-seek:focus-visible) .waveform-playhead { visibility: visible; }
 	.waveform:has(.waveform-seek:focus-visible) .waveform-playhead { width: 2px; }
 	.waveform-seek { opacity: 0; margin: 0; cursor: pointer; }
 	.waveform-seek:disabled { cursor: default; }
@@ -139,8 +144,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	</div>
 	${showDecisions ? `<div class="decisions-bar" hidden><button id="decisions-path" type="button"></button><button id="attach-decisions" type="button" title="${attachDecisionsLabel}" aria-labelledby="attach-decisions-label"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5h11v8h-7l-4 3zM8 4.5v4m-2-2h4"/></svg></button><span id="attach-decisions-label" hidden>${attachDecisionsLabel}</span></div><p id="decision-error" role="alert"></p>` : ''}
 </header>
-${curated?.background?.length ? `<h2 class="mix-heading">${escape(localize('folderMedia.mixBackground', "Background Music"))}</h2><ul id="background-files" class="audio"></ul>` : ''}
-${curated?.background !== undefined ? `<h2 class="mix-heading">${escape(localize('folderMedia.mixCues', "Cues"))}</h2>` : ''}
+${curated?.background?.length ? `${mixHeading('background', localize('folderMedia.mixBackground', "Background Music"))}<ul id="background-files" class="audio"></ul>` : ''}
+${curated?.background !== undefined ? mixHeading('cues', localize('folderMedia.mixCues', "Cues")) : ''}
 <ul id="files" class="${kind}"></ul>
 <p id="no-matches" class="fallback" role="status" hidden>${escape(localize('folderMedia.noSearchMatches', "No matching files in this view."))}</p>
 <footer><button id="more" type="button" hidden></button></footer>
@@ -163,6 +168,8 @@ ${curated?.background !== undefined ? `<h2 class="mix-heading">${escape(localize
 	};
 	const isImage = ${kind === 'image'};
 	const mix = ${curated?.background !== undefined};
+	const backgroundCount = ${curated?.background?.length ?? 0};
+	const trackCount = backgroundCount + ${curated?.files.length ?? 0};
 	const files = document.querySelector('#files');
 	const backgrounds = document.querySelector('#background-files');
 	const rows = new Map();
@@ -209,7 +216,7 @@ ${curated?.background !== undefined ? `<h2 class="mix-heading">${escape(localize
 
 	${galleryResourceDragScript}
 
-	${kind === 'audio' ? folderMediaWaveformScript + folderMediaAudioScript + folderMediaAudioSelectionScript : ''}
+	${kind === 'audio' ? folderMediaWaveformScript + folderMediaMixPlaybackScript + folderMediaAudioScript + folderMediaAudioSelectionScript : ''}
 
 	const addFile = file => {
 		if (rows.has(file.index)) { return; }

@@ -3,10 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-/** Playback and seek controls for the folder audio list, with one active track at a time. */
+/** Playback and seek controls for audio rows; ordinary galleries play one track at a time. */
 export const folderMediaAudioScript = String.raw`
 	let playing;
-	const mixPlayers = new Set();
 	let currentRow;
 	const visibleTracks = new Map();
 	const tracks = new WeakMap();
@@ -64,8 +63,9 @@ export const folderMediaAudioScript = String.raw`
 	});
 
 	const resetAudioRows = () => {
-		for (const player of mixPlayers) { player.pause(); }
-		mixPlayers.clear();
+		for (const { player } of mixTracks.values()) { player.pause(); }
+		mixTracks.clear();
+		pendingMixTracks.clear();
 		playing?.pause();
 		playing = undefined;
 		currentRow = undefined;
@@ -145,8 +145,9 @@ export const folderMediaAudioScript = String.raw`
 			durationLabel.textContent = total ? timeLabel(total) : '–:––';
 			seek.setAttribute('aria-valuetext', clock.textContent);
 			renderSelection?.();
-			const paused = player.paused && !playRequested;
+			const paused = (player.paused || player.ended) && !playRequested;
 			toggle.classList.toggle('is-playing', !paused);
+			if (mix) { row.classList.toggle('is-mix-playing', !player.paused && !player.ended && !unavailable); }
 			const label = paused ? labels.play : labels.pause;
 			toggle.setAttribute('aria-label', label + ': ' + file.name);
 			toggle.title = label;
@@ -160,19 +161,21 @@ export const folderMediaAudioScript = String.raw`
 			hint.textContent = labels.audioUnavailable;
 			update();
 		};
-		toggle.addEventListener('click', async () => {
-			if (!player.paused || playRequested) {
-				playRequested = false;
-				player.pause();
-				update();
-				return;
-			}
+		const play = async () => {
+			if (unavailable || (!player.paused && !player.ended) || playRequested) { return; }
 			if (!mix && playing !== player) { playing?.pause(); playing = player; }
 			playRequested = true;
 			update();
 			try { await player.play(); }
 			catch (error) { if (error.name !== 'AbortError') { playbackFailed(); } }
 			finally { playRequested = false; update(); }
+		};
+		toggle.addEventListener('click', () => {
+			if ((!player.paused && !player.ended) || playRequested) {
+				playRequested = false;
+				player.pause();
+				update();
+			} else { void play(); }
 		});
 		const seekTo = (position, isCue = false) => {
 			if (player.readyState) {
@@ -197,7 +200,7 @@ export const folderMediaAudioScript = String.raw`
 		});
 		player.addEventListener('playing', () => {
 			if (!mix && playing !== player) { player.pause(); return; }
-			if (currentRow !== row) {
+			if (!mix && currentRow !== row) {
 				currentRow?.classList.remove('is-current');
 				currentRow = row;
 				row.classList.add('is-current');
@@ -214,7 +217,6 @@ export const folderMediaAudioScript = String.raw`
 		controls.append(toggle, waveform, timing);
 		row.append(controls, hint, player);
 		if (mix) {
-			mixPlayers.add(player);
 			const label = make('label', 'track-gain', labels.gain);
 			const gain = make('input');
 			gain.type = 'range';
@@ -244,6 +246,14 @@ export const folderMediaAudioScript = String.raw`
 			},
 		});
 		const renderSelection = selection ? addAudioSelection(row, waveform, file.index, () => seekPending ?? player.currentTime, () => unavailable ? undefined : duration()) : undefined;
+		if (mix) {
+			registerMixTrack(file.index, player, async () => {
+				if (unavailable || (!player.paused && !player.ended) || playRequested) { return; }
+				const cue = file.startAt ?? 0;
+				seekTo(cue < (duration() ?? Infinity) ? cue : 0, true);
+				await play();
+			});
+		}
 		audioObserver.observe(controls);
 		update();
 	};
