@@ -36,7 +36,7 @@ export interface CuratedMedia {
 	readonly text?: string;
 	/** Optional choices repeated on each item. The last choice for an item is saved. */
 	readonly actions?: readonly CuratedMediaAction[];
-	/** Audio only. Record a position or range in a review, or a per-track gain percentage in a mix. */
+	/** Audio only. Record a position or range in a review, or a per-track gain in dB in a mix. */
 	readonly selection?: 'position' | 'range' | 'gain';
 }
 

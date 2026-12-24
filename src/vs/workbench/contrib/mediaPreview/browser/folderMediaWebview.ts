@@ -7,6 +7,7 @@ import { escape } from '../../../../base/common/strings.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { webviewGenericCspSource } from '../../webview/common/webview.js';
+import { audioMixGainDb, maxAudioMixGain } from '../common/audioMixGain.js';
 import { CuratedMedia } from '../common/curatedMedia.js';
 import { FolderMediaKind } from '../common/folderMediaScan.js';
 import { folderMediaAudioSelectionScript } from './folderMediaAudioSelectionScript.js';
@@ -28,7 +29,10 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		endAfterStart: localize('folderMedia.endAfterStart', "Seek to a point after the start."),
 		gain: localize('folderMedia.mixGain', "Gain"),
 		saveGain: localize('folderMedia.mixSaveGain', "Save Gain"),
-		gainSaved: localize('folderMedia.mixGainSaved', "Gain Saved"),
+		gainSaved: localize('folderMedia.mixGainSaved', "Saved: {0}"),
+		gainNotSaved: localize('folderMedia.mixGainNotSaved', "Not Saved"),
+		gainMuted: localize('folderMedia.mixGainMuted', "−∞ dB (Mute)"),
+		gainDb: localize('folderMedia.mixGainDb', "{0} dB"),
 		play: localize('folderMedia.play', "Play"),
 		pause: localize('folderMedia.pause', "Pause"),
 		seek: localize('folderMedia.seek', "Seek"),
@@ -172,6 +176,7 @@ ${curated?.background !== undefined ? mixHeading('cues', localize('folderMedia.m
 	};
 	const isImage = ${kind === 'image'};
 	const mix = ${curated?.background !== undefined};
+	const mixGainDb = ${JSON.stringify(curated?.background === undefined ? [] : Array.from({ length: maxAudioMixGain + 1 }, (_, value) => audioMixGainDb(value / 100)))};
 	const backgroundCount = ${curated?.background?.length ?? 0};
 	const trackCount = backgroundCount + ${curated?.files.length ?? 0};
 	const files = document.querySelector('#files');

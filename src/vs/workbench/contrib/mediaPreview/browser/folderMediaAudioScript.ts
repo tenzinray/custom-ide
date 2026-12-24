@@ -6,6 +6,7 @@
 /** Playback and seek controls for audio rows; ordinary galleries play one track at a time. */
 export const folderMediaAudioScript = String.raw`
 	let playing;
+	let mixAudioContext;
 	let currentRow;
 	const visibleTracks = new Map();
 	const tracks = new WeakMap();
@@ -65,6 +66,10 @@ export const folderMediaAudioScript = String.raw`
 	const resetAudioRows = () => {
 		for (const { player } of mixTracks.values()) { player.pause(); }
 		mixTracks.clear();
+		if (mixAudioContext) {
+			void mixAudioContext.close().catch(() => {});
+			mixAudioContext = undefined;
+		}
 		pendingMixTracks.clear();
 		playing?.pause();
 		playing = undefined;
@@ -96,7 +101,10 @@ export const folderMediaAudioScript = String.raw`
 		const player = make('audio');
 		player.hidden = true;
 		player.preload = 'none';
+		if (mix) { player.crossOrigin = 'anonymous'; }
 		player.src = file.url;
+		let gainNode;
+		let multiplier = 1;
 		let waveformDuration;
 		let seekPending = file.startAt;
 		let initialCue = seekPending !== undefined;
@@ -166,7 +174,18 @@ export const folderMediaAudioScript = String.raw`
 			if (!mix && playing !== player) { playing?.pause(); playing = player; }
 			playRequested = true;
 			update();
-			try { await player.play(); }
+			try {
+				if (mix) {
+					mixAudioContext ??= new AudioContext();
+					if (!gainNode) {
+						gainNode = mixAudioContext.createGain();
+						gainNode.gain.value = multiplier;
+						mixAudioContext.createMediaElementSource(player).connect(gainNode);
+						gainNode.connect(mixAudioContext.destination);
+					}
+					await Promise.all([mixAudioContext.resume(), player.play()]);
+				} else { await player.play(); }
+			}
 			catch (error) { if (error.name !== 'AbortError') { playbackFailed(); } }
 			finally { playRequested = false; update(); }
 		};
@@ -221,38 +240,46 @@ export const folderMediaAudioScript = String.raw`
 			const gain = make('input');
 			gain.type = 'range';
 			gain.min = 0;
-			gain.max = 100;
+			gain.max = mixGainDb.length - 1;
 			gain.value = 100;
 			gain.setAttribute('aria-label', labels.gain + ': ' + file.name);
-			const output = make('output', '', '100%');
+			const output = make('output');
+			const formatGain = db => db === null ? labels.gainMuted : labels.gainDb.replace('{0}', (db > 0 ? '+' : '') + db.toFixed(2));
 			const updateGain = () => {
-				player.volume = gain.valueAsNumber / 100;
-				output.value = gain.value + '%';
+				multiplier = gain.valueAsNumber / 100;
+				if (gainNode) { gainNode.gain.setTargetAtTime(multiplier, mixAudioContext.currentTime, .015); }
+				output.value = formatGain(mixGainDb[gain.valueAsNumber]);
+				gain.setAttribute('aria-valuetext', output.value);
 			};
 			label.append(gain, output);
 			if (selection === 'gain') {
 				const save = make('button', 'media-action');
 				save.type = 'button';
+				save.textContent = labels.saveGain;
+				const savedStatus = make('span', 'track-selection-label');
+				savedStatus.setAttribute('role', 'status');
 				let dirty = false;
 				const sync = () => {
-					const saved = decisions.get(file.index)?.gain;
-					if (!dirty && saved !== undefined) { gain.value = saved; }
-					const matches = saved === gain.valueAsNumber;
+					const saved = decisions.get(file.index);
+					const savedValue = saved ? Math.round(saved.gainMultiplier * 100) : undefined;
+					if (!dirty && savedValue !== undefined) { gain.value = savedValue; }
+					const matches = savedValue === gain.valueAsNumber;
 					if (matches) { dirty = false; }
 					save.disabled = matches;
-					save.textContent = matches ? labels.gainSaved : labels.saveGain;
+					savedStatus.textContent = saved ? labels.gainSaved.replace('{0}', formatGain(saved.gainDb)) : labels.gainNotSaved;
 					updateGain();
 				};
 				gain.addEventListener('input', () => { dirty = true; sync(); });
-				save.addEventListener('click', () => vscode.postMessage({ type: 'decision', index: file.index, gain: gain.valueAsNumber }));
+				save.addEventListener('click', () => vscode.postMessage({ type: 'decision', index: file.index, gainMultiplier: gain.valueAsNumber / 100 }));
 				selectionRows.set(file.index, sync);
 				const controls = make('div', 'track-gain-save');
-				controls.append(label, save);
+				controls.append(label, save, savedStatus);
 				row.append(controls);
 				sync();
 			} else {
 				gain.addEventListener('input', updateGain);
 				row.append(label);
+				updateGain();
 			}
 		}
 		tracks.set(controls, {

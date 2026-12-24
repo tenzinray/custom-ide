@@ -9,11 +9,12 @@ import { StringSHA1 } from '../../../../base/common/hash.js';
 import { dirname, joinPath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { FileOperationError, FileOperationResult, FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
+import { audioMixGainDb, maxAudioMixGain } from '../common/audioMixGain.js';
 import { CuratedMedia, curatedMediaFilePath } from '../common/curatedMedia.js';
 
 const writes = new SequencerByKey<string>();
 
-type MediaDecision = { readonly index: number; readonly path: string } & ({ readonly response: string } | { readonly position: number } | { readonly start: number; readonly end: number } | { readonly gain: number });
+type MediaDecision = { readonly index: number; readonly path: string } & ({ readonly response: string } | { readonly position: number } | { readonly start: number; readonly end: number } | { readonly gainMultiplier: number; readonly gainDb: number | null });
 
 function isTimestamp(value: unknown): value is number {
 	return typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -56,11 +57,15 @@ export class FolderMediaDecisionsService {
 		});
 	}
 
-	private parseDecision(index: number, value: unknown): MediaDecision | undefined {
+	private parseDecision(index: number, value: unknown, allowLegacy = false): MediaDecision | undefined {
 		const path = this.paths[index];
 		if (!Number.isInteger(index) || !path || !value || typeof value !== 'object') { return undefined; }
-		const { response, position, start, end, gain } = value as Record<string, unknown>;
-		if (this.media.selection === 'gain' && typeof gain === 'number' && Number.isInteger(gain) && gain >= 0 && gain <= 100) { return { index, path, gain }; }
+		const { response, position, start, end, gain, gainMultiplier } = value as Record<string, unknown>;
+		if (this.media.selection === 'gain') {
+			const multiplier = gainMultiplier ?? (allowLegacy && typeof gain === 'number' && Number.isInteger(gain) && gain >= 0 && gain <= 100 ? gain / 100 : undefined);
+			if (typeof multiplier !== 'number' || !Number.isFinite(multiplier) || multiplier < 0 || multiplier > maxAudioMixGain / 100) { return undefined; }
+			return { index, path, gainMultiplier: multiplier, gainDb: audioMixGainDb(multiplier) };
+		}
 		if (this.media.selection === 'position' && isTimestamp(position)) { return { index, path, position }; }
 		if (this.media.selection === 'range' && isTimestamp(start) && isTimestamp(end) && end > start) { return { index, path, start, end }; }
 		if (!this.media.selection && typeof response === 'string' && this.responses.has(response)) { return { index, path, response }; }
@@ -75,8 +80,10 @@ export class FolderMediaDecisionsService {
 			if (!stat.isFile || stat.isSymbolicLink || stat.size > 4 * 1024 * 1024) { throw new Error('Invalid media decisions file'); }
 			const file = await this.files.readFile(this.resource);
 			const data = JSON.parse(file.value.toString()) as { decisions?: MediaDecision[] };
-			if (!Array.isArray(data?.decisions) || !data.decisions.every(item => item && this.paths[item.index] === item.path && this.parseDecision(item.index, item))) { throw new Error('Invalid media decisions'); }
-			return { decisions: data.decisions, etag: file.etag, mtime: file.mtime };
+			if (!Array.isArray(data?.decisions)) { throw new Error('Invalid media decisions'); }
+			const decisions = data.decisions.map(item => item && this.paths[item.index] === item.path ? this.parseDecision(item.index, item, true) : undefined);
+			if (!decisions.every(item => item !== undefined)) { throw new Error('Invalid media decisions'); }
+			return { decisions, etag: file.etag, mtime: file.mtime };
 		} catch (error) {
 			if ((error instanceof FileOperationError && error.fileOperationResult === FileOperationResult.FILE_NOT_FOUND) || toFileSystemProviderErrorCode(error) === FileSystemProviderErrorCode.FileNotFound) { return undefined; }
 			throw error;
