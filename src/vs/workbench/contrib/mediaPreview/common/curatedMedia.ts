@@ -28,6 +28,8 @@ export interface CuratedMedia {
 		/** Audio only: optional starting position in seconds, including fractional seconds. */
 		readonly startAt?: number;
 	})[];
+	/** Audio only. Presence enables simultaneous playback and per-track gain. Use [] for a cues-only mix. */
+	readonly background?: CuratedMedia['files'];
 	/** Optional heading, at most 160 characters. */
 	readonly title?: string;
 	/** Optional plain-text notes, including line breaks, at most 8,000 characters. */
@@ -58,9 +60,10 @@ function isCuratedMediaAction(value: unknown): value is CuratedMediaAction {
 
 export function validateCuratedMedia(value: unknown): CuratedMedia | undefined {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) { return undefined; }
-	const { kind, files, title, text, actions, selection } = value as Record<string, unknown>;
-	if (Object.keys(value).some(key => !['kind', 'files', 'title', 'text', 'actions', 'selection'].includes(key)) || (kind !== 'image' && kind !== 'audio') || !Array.isArray(files) || !files.length || files.length > folderMediaLimit) { return undefined; }
-	for (const file of files as unknown[]) {
+	const { kind, files, title, text, actions, selection, background } = value as Record<string, unknown>;
+	if (Object.keys(value).some(key => !['kind', 'files', 'title', 'text', 'actions', 'selection', 'background'].includes(key)) || (kind !== 'image' && kind !== 'audio') || !Array.isArray(files) || !files.length || files.length > folderMediaLimit) { return undefined; }
+	if (background !== undefined && (kind !== 'audio' || !Array.isArray(background) || files.length + background.length > folderMediaLimit || selection !== undefined || (Array.isArray(actions) && actions.length))) { return undefined; }
+	for (const file of [...files, ...(Array.isArray(background) ? background : [])] as unknown[]) {
 		let path: unknown = file;
 		if (file && typeof file === 'object' && !Array.isArray(file)) {
 			const item = file as Record<string, unknown>;
@@ -76,5 +79,6 @@ export function validateCuratedMedia(value: unknown): CuratedMedia | undefined {
 		if (kind !== 'audio' || (selection !== 'position' && selection !== 'range') || actions?.length) { return undefined; }
 		return { kind, files, title, text, selection };
 	}
+	if (Array.isArray(background)) { return { kind, files, title, text, background }; }
 	return actions?.length ? { kind, files, title, text, actions } : { kind, files, title, text };
 }

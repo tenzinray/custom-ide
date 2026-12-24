@@ -6,6 +6,7 @@
 /** Playback and seek controls for the folder audio list, with one active track at a time. */
 export const folderMediaAudioScript = String.raw`
 	let playing;
+	const mixPlayers = new Set();
 	let currentRow;
 	const visibleTracks = new Map();
 	const tracks = new WeakMap();
@@ -63,6 +64,8 @@ export const folderMediaAudioScript = String.raw`
 	});
 
 	const resetAudioRows = () => {
+		for (const player of mixPlayers) { player.pause(); }
+		mixPlayers.clear();
 		playing?.pause();
 		playing = undefined;
 		currentRow = undefined;
@@ -127,7 +130,7 @@ export const folderMediaAudioScript = String.raw`
 		};
 		const animate = () => {
 			frame = undefined;
-			if (playing !== player || player.paused || player.ended || !row.isConnected) { return; }
+			if ((!mix && playing !== player) || player.paused || player.ended || !row.isConnected) { return; }
 			paintPosition(seekPending ?? player.currentTime, duration());
 			frame = requestAnimationFrame(animate);
 		};
@@ -164,7 +167,7 @@ export const folderMediaAudioScript = String.raw`
 				update();
 				return;
 			}
-			if (playing !== player) { playing?.pause(); playing = player; }
+			if (!mix && playing !== player) { playing?.pause(); playing = player; }
 			playRequested = true;
 			update();
 			try { await player.play(); }
@@ -193,7 +196,7 @@ export const folderMediaAudioScript = String.raw`
 			update();
 		});
 		player.addEventListener('playing', () => {
-			if (playing !== player) { player.pause(); return; }
+			if (!mix && playing !== player) { player.pause(); return; }
 			if (currentRow !== row) {
 				currentRow?.classList.remove('is-current');
 				currentRow = row;
@@ -210,6 +213,23 @@ export const folderMediaAudioScript = String.raw`
 		if (reset) { timing.append(reset); }
 		controls.append(toggle, waveform, timing);
 		row.append(controls, hint, player);
+		if (mix) {
+			mixPlayers.add(player);
+			const label = make('label', 'track-gain', labels.gain);
+			const gain = make('input');
+			gain.type = 'range';
+			gain.min = 0;
+			gain.max = 100;
+			gain.value = 100;
+			gain.setAttribute('aria-label', labels.gain + ': ' + file.name);
+			const output = make('output', '', '100%');
+			gain.addEventListener('input', () => {
+				player.volume = gain.valueAsNumber / 100;
+				output.value = gain.value + '%';
+			});
+			label.append(gain, output);
+			row.append(label);
+		}
 		tracks.set(controls, {
 			file, player,
 			setWaveform(peaks, seconds) {

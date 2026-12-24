@@ -52,7 +52,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 		@IEditorResolverService editorResolver: IEditorResolverService,
 	) {
 		const name = kind === 'image' ? localize('folderMedia.imageTabName', "Images") : localize('folderMedia.audioTabName', "Audio");
-		const curatedFiles = curated?.files.map(file => URI.file(curatedMediaFilePath(file)));
+		const curatedFiles = curated ? [...(curated.background ?? []), ...curated.files].map(file => URI.file(curatedMediaFilePath(file))) : undefined;
 		const viewType = `${FolderMediaEditorInput.typeId}.${kind}`;
 		const webview: IOverlayWebview = webviews.createWebviewOverlay({
 			providedViewType: viewType,
@@ -216,8 +216,10 @@ export class FolderMediaEditorInput extends WebviewInput {
 			folder: reset ? (this.folder.scheme === Schemas.file ? this.folder.fsPath : this.folder.path) : undefined,
 			files: listing?.files.slice(start).map((file, offset) => {
 				const index = start + offset;
-				const entry = this.curated?.files[index];
-				return { index, name: basename(file), text: typeof entry === 'object' ? entry.text : undefined, startAt: typeof entry === 'object' ? entry.startAt : undefined, path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString(), resourcePath: file.scheme === Schemas.file ? file.fsPath : file.path, local: file.scheme === Schemas.file, nativeDrag: isNative && file.scheme === Schemas.file };
+				const backgroundCount = this.curated?.background?.length ?? 0;
+				const background = index < backgroundCount;
+				const entry = background ? this.curated?.background?.[index] : this.curated?.files[index - backgroundCount];
+				return { index, background, name: basename(file), text: typeof entry === 'object' ? entry.text : undefined, startAt: typeof entry === 'object' ? entry.startAt : undefined, path: relativePath(this.folder, file) ?? basename(file), url: asWebviewUri(file).toString(), resource: file.toString(), resourcePath: file.scheme === Schemas.file ? file.fsPath : file.path, local: file.scheme === Schemas.file, nativeDrag: isNative && file.scheme === Schemas.file };
 			}) ?? [],
 		});
 	}

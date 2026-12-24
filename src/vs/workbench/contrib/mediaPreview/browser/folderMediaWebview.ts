@@ -24,6 +24,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		setStart: localize('folderMedia.setRangeStart', "Set Start"),
 		setEnd: localize('folderMedia.setRangeEnd', "Set End"),
 		endAfterStart: localize('folderMedia.endAfterStart', "Seek to a point after the start."),
+		gain: localize('folderMedia.mixGain', "Gain"),
 		play: localize('folderMedia.play', "Play"),
 		pause: localize('folderMedia.pause', "Pause"),
 		seek: localize('folderMedia.seek', "Seek"),
@@ -68,7 +69,12 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	#media-search { width: min(180px, 100%); margin-inline-start: auto; }
 	#folder-error { color: var(--vscode-errorForeground); }
 	#folder-error:empty { display: none; }
-	#files { list-style: none; padding: 0; margin: 0; }
+	#files, #background-files { list-style: none; padding: 0; margin: 0; }
+	.mix-heading { font-size: 1.1em; margin: 18px 0 4px; }
+	#background-files { max-width: 820px; }
+	.track-gain { display: flex; align-items: center; gap: 8px; margin: 4px 0 0 42px; color: var(--vscode-descriptionForeground); font-size: .85em; }
+	.track-gain input { width: 120px; accent-color: var(--vscode-textLink-foreground); }
+	.track-gain output { font-variant-numeric: tabular-nums; }
 	#files.image { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile-size, 200px), 100%), 1fr)); gap: 14px; }
 	.gallery-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; column-gap: 16px; }
 	.grid-size { display: inline-flex; align-items: center; gap: 8px; font-size: .85em; color: var(--vscode-descriptionForeground); }
@@ -133,6 +139,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	</div>
 	${showDecisions ? `<div class="decisions-bar" hidden><button id="decisions-path" type="button"></button><button id="attach-decisions" type="button" title="${attachDecisionsLabel}" aria-labelledby="attach-decisions-label"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5h11v8h-7l-4 3zM8 4.5v4m-2-2h4"/></svg></button><span id="attach-decisions-label" hidden>${attachDecisionsLabel}</span></div><p id="decision-error" role="alert"></p>` : ''}
 </header>
+${curated?.background?.length ? `<h2 class="mix-heading">${escape(localize('folderMedia.mixBackground', "Background Music"))}</h2><ul id="background-files" class="audio"></ul>` : ''}
+${curated?.background !== undefined ? `<h2 class="mix-heading">${escape(localize('folderMedia.mixCues', "Cues"))}</h2>` : ''}
 <ul id="files" class="${kind}"></ul>
 <p id="no-matches" class="fallback" role="status" hidden>${escape(localize('folderMedia.noSearchMatches', "No matching files in this view."))}</p>
 <footer><button id="more" type="button" hidden></button></footer>
@@ -154,7 +162,10 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		}
 	};
 	const isImage = ${kind === 'image'};
+	const mix = ${curated?.background !== undefined};
 	const files = document.querySelector('#files');
+	const backgrounds = document.querySelector('#background-files');
+	const rows = new Map();
 	const status = document.querySelector('#status');
 	const more = document.querySelector('#more');
 	const folder = document.querySelector('#folder-path');
@@ -164,7 +175,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	let query = '';
 	const filterFiles = () => {
 		let found = false;
-		for (const row of files.children) {
+		for (const row of rows.values()) {
 			row.hidden = !row.dataset.searchText.includes(query);
 			found ||= !row.hidden;
 		}
@@ -201,7 +212,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	${kind === 'audio' ? folderMediaWaveformScript + folderMediaAudioScript + folderMediaAudioSelectionScript : ''}
 
 	const addFile = file => {
-		if (file.index < files.children.length) { return; }
+		if (rows.has(file.index)) { return; }
 		const row = make('li');
 		row.dataset.searchText = (file.path + '\\n' + file.resourcePath).toLowerCase();
 		row.hidden = !row.dataset.searchText.includes(query);
@@ -247,7 +258,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 			updateActions(file.index);
 			row.append(controls);
 		}
-		files.append(row);
+		rows.set(file.index, row);
+		(file.background ? backgrounds : files).append(row);
 	};
 
 	window.addEventListener('message', ({ data }) => {
@@ -267,6 +279,8 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		if (data.reset) {
 			if (!isImage) { resetAudioRows(); }
 			files.replaceChildren();
+			backgrounds?.replaceChildren();
+			rows.clear();
 			rowActions.clear();
 			selectionRows.clear();
 			if (folder) { folder.value = data.folder; folderError.textContent = ''; }
@@ -275,7 +289,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		if (query) { filterFiles(); }
 		status.textContent = data.status;
 		more.textContent = data.loadLabel;
-		more.hidden = data.done || (data.loading && files.children.length === 0);
+		more.hidden = data.done || (data.loading && rows.size === 0);
 		more.disabled = data.loading;
 	});
 	more.addEventListener('click', () => vscode.postMessage({ type: 'more' }));
