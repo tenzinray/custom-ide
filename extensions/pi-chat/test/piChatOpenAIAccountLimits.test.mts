@@ -18,21 +18,44 @@ import type { PiChatOpenAIAccounts } from '../../../src/vs/workbench/contrib/piC
 const credential = (access: string, expires: number): Credential => ({ type: 'oauth', access, refresh: 'fixture-refresh', expires });
 const quota = (usedPercent: number): PiChatOpenAILimits => ({ updatedAt: 1000, fiveHour: { usedPercent, resetsAt: 9000 }, weekly: { usedPercent, resetsAt: 10000 } });
 
-test('the registered account command returns metadata without changing credentials or selecting another login', async () => {
+test('lists accounts without changing credentials and persists only confirmed removals', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'pi-chat-account-quotas-'));
 	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = root;
 	const token = (email: string, workspace: string) => `e30.${Buffer.from(JSON.stringify({ email, sub: email, 'https://api.openai.com/auth': { chatgpt_account_id: workspace } })).toString('base64url')}.signature`;
-	const auth = JSON.stringify({
-		'openai-codex': credential(token('active@example.test', 'active-workspace'), 0),
-		'pi-chat-openai-account:other-workspace:other@example.test': credential(token('other@example.test', 'other-workspace'), 0),
+	const active = credential(token('active@example.test', 'active-workspace'), 0);
+	const other = credential(token('other@example.test', 'other-workspace'), 0);
+	const authPath = join(root, 'auth.json');
+	const activeId = 'active-workspace:active@example.test';
+	const otherId = 'other-workspace:other@example.test';
+	const otherKey = `pi-chat-openai-account:${otherId}`;
+	const unrelated = { type: 'api_key', key: 'fixture-key' };
+	const auth = JSON.stringify({ 'openai-codex': active, [`pi-chat-openai-account:${activeId}`]: active, [otherKey]: other, unrelated });
+	await writeFile(authPath, auth);
+	const prompts: string[] = [];
+	let confirm = false;
+	const host = await activatePiChatTestExtension((message, options, action) => {
+		assert.strictEqual(options.modal, true);
+		prompts.push(message);
+		return confirm ? action : undefined;
 	});
-	await writeFile(join(root, 'auth.json'), auth);
-	const host = await activatePiChatTestExtension();
 	try {
 		const state = await host.commands.get('piChat.openAIAccounts')!() as PiChatOpenAIAccounts;
 		assert.deepStrictEqual({ active: state.activeId, emails: state.accounts.map(account => account.email).sort(), auth: await readFile(join(root, 'auth.json'), 'utf8'), leakedRefresh: JSON.stringify(state).includes('fixture-refresh') }, {
-			active: 'active-workspace:active@example.test', emails: ['active@example.test', 'other@example.test'], auth, leakedRefresh: false,
+			active: activeId, emails: ['active@example.test', 'other@example.test'], auth, leakedRefresh: false,
+		});
+		const remove = host.commands.get('piChat.removeOpenAIAccount')!;
+		await remove(otherId);
+		assert.strictEqual(await readFile(authPath, 'utf8'), auth);
+		confirm = true;
+		await remove(activeId);
+		const remaining = await host.commands.get('piChat.openAIAccounts')!() as PiChatOpenAIAccounts;
+		assert.deepStrictEqual({ active: remaining.activeId, ids: remaining.accounts.map(account => account.id), auth: JSON.parse(await readFile(authPath, 'utf8')) }, {
+			active: undefined, ids: [otherId], auth: { [otherKey]: other, unrelated },
+		});
+		await remove(otherId);
+		assert.deepStrictEqual({ auth: JSON.parse(await readFile(authPath, 'utf8')), prompts }, {
+			auth: { unrelated }, prompts: ['Remove other@example.test from Pi’s saved ChatGPT accounts?', 'Remove active@example.test from Pi’s saved ChatGPT accounts?', 'Remove other@example.test from Pi’s saved ChatGPT accounts?'],
 		});
 	} finally {
 		host.dispose();

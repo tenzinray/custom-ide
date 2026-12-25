@@ -229,6 +229,11 @@
 .pi-chat-account-usage-available { color: var(--vscode-charts-green); }
 .pi-chat-account-usage-blocked { color: var(--vscode-errorForeground); }
 .pi-chat-account-usage-unknown { color: var(--vscode-descriptionForeground); }
+.pi-chat-account-remove { display: grid; place-items: center; flex-shrink: 0; padding: var(--vscode-spacing-size40); border: 0; border-radius: var(--vscode-cornerRadius-small); background: transparent; color: var(--vscode-errorForeground); cursor: pointer; }
+.pi-chat-account-remove .codicon { font-size: var(--vscode-codiconFontSize-compact); }
+.pi-chat-account-remove:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground); }
+.pi-chat-account-remove:focus-visible { outline: var(--vscode-strokeThickness) solid var(--vscode-focusBorder); }
+.pi-chat-account-remove:disabled { color: var(--vscode-disabledForeground); cursor: default; }
 .pi-chat-repo-label { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 .pi-chat-composer-note strong { color: var(--vscode-foreground); font-weight: 500; }
 .pi-chat-repo-overlay { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 20px; background: #0008; color: var(--vscode-foreground); font-family: var(--vscode-font-family); }

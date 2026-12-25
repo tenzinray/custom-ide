@@ -297,7 +297,7 @@ export class PiChatConversationPane extends Disposable {
 				this.logService.error('[Pi Chat] Stop turn command failed', error);
 				throw error;
 			}
-		}, this.speech, this.configuration, this.logService, joinPath(this.paths.userHome({ preferLocal: true }), 'Documents', 'VSCode'), id => { void this.accounts.change(id); }, this.contextViews);
+		}, this.speech, this.configuration, this.logService, joinPath(this.paths.userHome({ preferLocal: true }), 'Documents', 'VSCode'), id => { void this.accounts.change(id); }, id => { void this.accounts.remove(id); }, this.contextViews);
 		this.footerControls.value.setAccounts(this.accounts.state);
 		this.footerControls.value.setBusy(this.sending);
 		if (summary && (this.history || summary.isDraft)) { this.refreshReasoning(summary); }

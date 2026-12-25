@@ -23,7 +23,7 @@ export class PiChatOpenAIAccountPicker extends Disposable {
 	private busy = false;
 	private openView: IOpenContextView | undefined;
 
-	constructor(parent: HTMLElement, private readonly onChange: (id?: string) => void, private readonly contextViews: IContextViewService) {
+	constructor(parent: HTMLElement, private readonly onChange: (id?: string) => void, private readonly onRemove: (id: string) => void, private readonly contextViews: IContextViewService) {
 		super();
 		const control = append(parent, $('.pi-chat-account-control'));
 		this.label = append(control, $('span.pi-chat-account-label', { 'aria-hidden': 'true' }));
@@ -74,7 +74,12 @@ export class PiChatOpenAIAccountPicker extends Disposable {
 					orientation: ActionsOrientation.VERTICAL, ariaRole: 'menu', ariaLabel: localize('piChat.accountsMenu', "ChatGPT Accounts"), focusOnlyEnabledItems: false,
 					actionViewItemProvider: (action, options) => {
 						const account = this.state?.accounts.find(account => account.id === action.id);
-						const item = new PiChatOpenAIAccountMenuItem(action, options, account);
+						const item = new PiChatOpenAIAccountMenuItem(action, options, account, id => {
+							if (this.selectionLocked) { return; }
+							this.openView?.close();
+							this.button.focus();
+							this.onRemove(id);
+						});
 						if (account) { this.menuItems.set(account.id, item); }
 						return item;
 					},

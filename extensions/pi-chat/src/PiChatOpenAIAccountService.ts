@@ -68,52 +68,81 @@ async function selectAccount(id: string | undefined, credential?: Credential): P
 	});
 }
 
-/** One serialized account mutation; new turns cannot start during authentication or selection. */
-export async function changePiChatOpenAIAccount(id?: string): Promise<void> {
+/** Serialize account changes and keep new turns from starting while they run. */
+async function mutateAccounts(mutate: () => Promise<void>): Promise<void> {
 	if (changing) { throw new Error(vscode.l10n.t('An account change is already in progress.')); }
 	changing = true;
-	try {
-		await withPiChatAccountChange(async () => {
-			if (id) {
-				const current = await getPiChatOpenAIAccounts();
-				if (current.activeId !== id) { await selectAccount(id); }
-				return;
+	try { await withPiChatAccountChange(mutate); }
+	finally { changing = false; }
+}
+
+export async function removePiChatOpenAIAccount(id: string): Promise<void> {
+	await mutateAccounts(async () => {
+		const { accounts } = await getPiChatOpenAIAccounts();
+		const target = accounts.find(account => account.id === id);
+		if (!target) { return; }
+		const remove = vscode.l10n.t('Remove Account');
+		const answer = await vscode.window.showWarningMessage(vscode.l10n.t('Remove {0} from Pi’s saved ChatGPT accounts?', target.email), {
+			modal: true,
+			detail: vscode.l10n.t('To use this account in Pi again, you’ll need to sign in again.'),
+		}, remove);
+		if (answer !== remove) { return; }
+
+		await storage().withLockAsync(async content => {
+			const data = JSON.parse(content ?? '{}') as Record<string, Credential>;
+			let removed = false;
+			for (const [key, credential] of Object.entries(data)) {
+				if ((key === provider || key.startsWith(prefix)) && account(credential)?.id === target.id) {
+					delete data[key];
+					removed = true;
+				}
 			}
-			// Authenticate in isolation so cancel/failure never replaces the existing login.
-			const runtime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), refreshOnCreate: false });
-			const credential = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Sign in to ChatGPT'), cancellable: true }, async (_progress, cancellation) => {
-				const controller = new AbortController();
-				const subscription = cancellation.onCancellationRequested(() => controller.abort());
-				try {
-					return await runtime.login(provider, 'oauth', {
-						signal: controller.signal,
-						notify: event => {
-							if (event.type === 'auth_url') {
-								const url = new URL(event.url);
-								// Adding a login must not silently reuse the browser's current ChatGPT session.
-								url.searchParams.set('prompt', 'login');
-								void vscode.env.openExternal(vscode.Uri.parse(url.toString()));
-							}
-							else if (event.type === 'progress' || event.type === 'info') { _progress.report({ message: event.message }); }
-						},
-						prompt: async prompt => {
-							const source = new vscode.CancellationTokenSource();
-							const abort = () => source.cancel();
-							const signal = prompt.signal ? AbortSignal.any([controller.signal, prompt.signal]) : controller.signal;
-							signal.addEventListener('abort', abort, { once: true });
-							if (signal.aborted) { source.cancel(); }
-							try {
-								const value = prompt.type === 'select'
-									? (await vscode.window.showQuickPick(prompt.options.map(option => ({ label: option.label, id: option.id })), { title: prompt.message }, source.token))?.id
-									: await vscode.window.showInputBox({ prompt: prompt.message, placeHolder: prompt.placeholder, password: prompt.type === 'secret', ignoreFocusOut: true }, source.token);
-								if (value === undefined) { throw new vscode.CancellationError(); }
-								return value;
-							} finally { signal.removeEventListener('abort', abort); source.dispose(); }
-						},
-					});
-				} finally { subscription.dispose(); }
-			});
-			await selectAccount(undefined, credential);
+			return removed ? { result: undefined, next: JSON.stringify(data, null, 2) } : { result: undefined };
 		});
-	} finally { changing = false; }
+	});
+}
+
+export async function changePiChatOpenAIAccount(id?: string): Promise<void> {
+	await mutateAccounts(async () => {
+		if (id) {
+			const current = await getPiChatOpenAIAccounts();
+			if (current.activeId !== id) { await selectAccount(id); }
+			return;
+		}
+		// Authenticate in isolation so cancel/failure never replaces the existing login.
+		const runtime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), refreshOnCreate: false });
+		const credential = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Sign in to ChatGPT'), cancellable: true }, async (_progress, cancellation) => {
+			const controller = new AbortController();
+			const subscription = cancellation.onCancellationRequested(() => controller.abort());
+			try {
+				return await runtime.login(provider, 'oauth', {
+					signal: controller.signal,
+					notify: event => {
+						if (event.type === 'auth_url') {
+							const url = new URL(event.url);
+							// Adding a login must not silently reuse the browser's current ChatGPT session.
+							url.searchParams.set('prompt', 'login');
+							void vscode.env.openExternal(vscode.Uri.parse(url.toString()));
+						}
+						else if (event.type === 'progress' || event.type === 'info') { _progress.report({ message: event.message }); }
+					},
+					prompt: async prompt => {
+						const source = new vscode.CancellationTokenSource();
+						const abort = () => source.cancel();
+						const signal = prompt.signal ? AbortSignal.any([controller.signal, prompt.signal]) : controller.signal;
+						signal.addEventListener('abort', abort, { once: true });
+						if (signal.aborted) { source.cancel(); }
+						try {
+							const value = prompt.type === 'select'
+								? (await vscode.window.showQuickPick(prompt.options.map(option => ({ label: option.label, id: option.id })), { title: prompt.message }, source.token))?.id
+								: await vscode.window.showInputBox({ prompt: prompt.message, placeHolder: prompt.placeholder, password: prompt.type === 'secret', ignoreFocusOut: true }, source.token);
+							if (value === undefined) { throw new vscode.CancellationError(); }
+							return value;
+						} finally { signal.removeEventListener('abort', abort); source.dispose(); }
+					},
+				});
+			} finally { subscription.dispose(); }
+		});
+		await selectAccount(undefined, credential);
+	});
 }

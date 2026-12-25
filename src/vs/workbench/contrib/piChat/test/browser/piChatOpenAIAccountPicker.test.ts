@@ -34,7 +34,7 @@ suite('PiChatOpenAIAccountPicker', () => {
 	test('shows only the username when closed and full emails in the account menu', async () => {
 		const host = mainWindow.document.createElement('div');
 		const selections: (string | undefined)[] = [];
-		const picker = store.add(new PiChatOpenAIAccountPicker(host, id => selections.push(id), contextViews()));
+		const picker = store.add(new PiChatOpenAIAccountPicker(host, id => selections.push(id), () => {}, contextViews()));
 		picker.update({ activeId: 'a', accounts: [{ id: 'a', email: 'a@example.test' }, { id: 'b', email: 'b@example.test' }], busy: false });
 		const button = host.querySelector<HTMLButtonElement>('button')!;
 		button.click();
@@ -52,7 +52,7 @@ suite('PiChatOpenAIAccountPicker', () => {
 
 	test('shows account-specific usage only in menu rows and updates an open menu', () => {
 		const host = mainWindow.document.createElement('div');
-		const picker = store.add(new PiChatOpenAIAccountPicker(host, () => {}, contextViews()));
+		const picker = store.add(new PiChatOpenAIAccountPicker(host, () => {}, () => {}, contextViews()));
 		const now = Date.now();
 		const reset = Math.floor(now / 1000) + 5400;
 		const accounts: PiChatOpenAIAccount[] = [
@@ -78,7 +78,7 @@ suite('PiChatOpenAIAccountPicker', () => {
 		mainWindow.document.body.append(host);
 		store.add(toDisposable(() => host.remove()));
 		const selections: (string | undefined)[] = [];
-		const picker = store.add(new PiChatOpenAIAccountPicker(host, id => selections.push(id), contextViews()));
+		const picker = store.add(new PiChatOpenAIAccountPicker(host, id => selections.push(id), () => {}, contextViews()));
 		picker.update({ activeId: 'a', accounts: [{ id: 'a', email: 'a@example.test' }, { id: 'b', email: 'b@example.test' }], busy: false });
 		const button = host.querySelector<HTMLButtonElement>('button')!;
 		button.click();
@@ -89,10 +89,29 @@ suite('PiChatOpenAIAccountPicker', () => {
 		assert.deepStrictEqual({ selections, expanded: button.getAttribute('aria-expanded'), focused: mainWindow.document.activeElement === button }, { selections: ['b'], expanded: 'false', focused: true });
 	});
 
+	test('asks to remove the clicked account without selecting it, only when idle', () => {
+		const host = mainWindow.document.createElement('div');
+		const selections: (string | undefined)[] = [];
+		const removals: string[] = [];
+		const picker = store.add(new PiChatOpenAIAccountPicker(host, id => selections.push(id), id => removals.push(id), contextViews()));
+		picker.update({ activeId: 'a', accounts: [{ id: 'a', email: 'a@example.test' }, { id: 'b', email: 'b@example.test' }], busy: false });
+		const button = host.querySelector<HTMLButtonElement>('button')!;
+		button.click();
+		const removeButtons = mainWindow.document.querySelectorAll<HTMLButtonElement>('.pi-chat-account-remove');
+		picker.setBusy(true);
+		removeButtons[1].click();
+		assert.deepStrictEqual({ disabled: removeButtons[1].disabled, removals }, { disabled: true, removals: [] });
+		picker.setBusy(false);
+		removeButtons[1].click();
+		assert.deepStrictEqual({ labels: [...removeButtons].map(button => button.getAttribute('aria-label')), selections, removals, expanded: button.getAttribute('aria-expanded') }, {
+			labels: ['Remove a@example.test', 'Remove b@example.test'], selections: [], removals: ['b'], expanded: 'false',
+		});
+	});
+
 	test('opens during turns and leaves account choices read-only until all turns finish', async () => {
 		const host = mainWindow.document.createElement('div');
 		const selections: (string | undefined)[] = [];
-		const picker = store.add(new PiChatOpenAIAccountPicker(host, id => selections.push(id), contextViews()));
+		const picker = store.add(new PiChatOpenAIAccountPicker(host, id => selections.push(id), () => {}, contextViews()));
 		const button = host.querySelector<HTMLButtonElement>('button')!;
 		const state = { activeId: 'a', accounts: [{ id: 'a', email: 'a@example.test' }, { id: 'b', email: 'b@example.test' }], busy: false };
 		picker.update(state);

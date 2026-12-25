@@ -21,6 +21,7 @@ export interface IPiChatOpenAIAccountService {
 	readonly state: PiChatOpenAIAccounts | undefined;
 	readonly onDidChange: Event<void>;
 	change(id?: string): Promise<void>;
+	remove(id: string): Promise<void>;
 }
 
 /** One account snapshot across panes; also observes account changes made by terminal Pi or another window. */
@@ -64,12 +65,20 @@ export class PiChatOpenAIAccountService extends Disposable implements IPiChatOpe
 		finally { if (request === this.loadRequest) { this.loading = false; } }
 	}
 
-	async change(id?: string): Promise<void> {
+	change(id?: string): Promise<void> {
+		return this.mutate('piChat.changeOpenAIAccount', id);
+	}
+
+	remove(id: string): Promise<void> {
+		return this.mutate('piChat.removeOpenAIAccount', id);
+	}
+
+	private async mutate(command: string, id: string | undefined): Promise<void> {
 		if (this.changing || this.state?.busy) { return; }
 		this.changing = true;
 		this.state = { accounts: [], activeId: undefined, ...this.state, busy: true };
 		this.changed.fire();
-		try { await this.commands.executeCommand('piChat.changeOpenAIAccount', id); }
+		try { await this.commands.executeCommand(command, id); }
 		catch (error) { if (!isCancellationError(error)) { this.notifications.error(error instanceof Error ? error : String(error)); } }
 		finally { this.changing = false; await this.load(true); }
 	}

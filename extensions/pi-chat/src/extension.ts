@@ -8,7 +8,7 @@ import { registerBunOAuthFlows } from '@earendil-works/pi-ai/bun-oauth';
 import { spawn, execFile, ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join } from 'node:path';
 import type { PiChatPlaybackStatus } from '../../../src/vs/workbench/contrib/piChat/common/pi-chat-playback-types.js';
-import { changePiChatOpenAIAccount, getPiChatOpenAIAccounts } from './PiChatOpenAIAccountService.js';
+import { changePiChatOpenAIAccount, getPiChatOpenAIAccounts, removePiChatOpenAIAccount } from './PiChatOpenAIAccountService.js';
 import { fetchPiChatOpenAILimits } from './PiChatOpenAILimitsService.js';
 import { registerPiChatSpeakCommands } from './PiChatSpeakService.js';
 import { getPiChatContextUsage } from './PiChatContextUsageService.js';
@@ -83,6 +83,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	registerBunOAuthFlows();
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.openAIAccounts', getPiChatOpenAIAccounts));
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.changeOpenAIAccount', changePiChatOpenAIAccount));
+	context.subscriptions.push(vscode.commands.registerCommand('piChat.removeOpenAIAccount', removePiChatOpenAIAccount));
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.createSession', createPiChatSession));
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.restoreDraft', restorePiChatDraft));
 	context.subscriptions.push(vscode.commands.registerCommand('piChat.renameSession', renamePiChatSession));

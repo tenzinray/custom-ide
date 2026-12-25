@@ -7,7 +7,7 @@ import Module, { createRequire } from 'node:module';
 import type * as vscode from 'vscode';
 
 /** Activate the production bootstrap bundle with only its VS Code API boundary substituted. */
-export async function activatePiChatTestExtension() {
+export async function activatePiChatTestExtension(showWarningMessage?: (message: string, options: vscode.MessageOptions, action: string) => string | undefined) {
 	const loader = Module as typeof Module & { _load: (id: string, ...args: unknown[]) => unknown };
 	const originalLoad = loader._load;
 	const commands = new Map<string, Parameters<typeof vscode.commands.registerCommand>[1]>();
@@ -24,8 +24,8 @@ export async function activatePiChatTestExtension() {
 						return callback(...args);
 					},
 				},
-				window: { showErrorMessage: (message: string) => { errors.push(message); } },
-				l10n: { t: (value: string) => value },
+				window: { showWarningMessage, showErrorMessage: (message: string) => { errors.push(message); } },
+				l10n: { t: (value: string, ...args: string[]) => value.replace(/\{(?<index>\d+)\}/g, (_placeholder, index: string) => args[Number(index)]) },
 			};
 		}
 		return originalLoad.call(this, id, ...args);

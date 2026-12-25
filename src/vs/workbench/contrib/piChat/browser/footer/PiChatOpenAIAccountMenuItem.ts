@@ -3,7 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { $, append } from '../../../../../base/browser/dom.js';
+import { $, addDisposableListener, append } from '../../../../../base/browser/dom.js';
+import { Gesture } from '../../../../../base/browser/touch.js';
 import { ActionViewItem, IActionViewItemOptions } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { IAction } from '../../../../../base/common/actions.js';
 import { safeIntl } from '../../../../../base/common/date.js';
@@ -17,8 +18,9 @@ const usagePercent = safeIntl.NumberFormat(undefined, { style: 'percent', maximu
 /** Account-row presentation only; quota fetching and blocking-window selection live elsewhere. */
 export class PiChatOpenAIAccountMenuItem extends ActionViewItem {
 	private status: HTMLElement | undefined;
+	private removeButton: HTMLButtonElement | undefined;
 
-	constructor(action: IAction, options: IActionViewItemOptions, private account?: PiChatOpenAIAccount) {
+	constructor(action: IAction, options: IActionViewItemOptions, private account?: PiChatOpenAIAccount, private readonly onRemove?: (id: string) => void) {
 		// ActionViewItem handles clicks; the lower-level isMenu mode expects Menu's separate mouse-up handler.
 		super(undefined, action, { ...options, icon: false, label: true });
 	}
@@ -29,12 +31,44 @@ export class PiChatOpenAIAccountMenuItem extends ActionViewItem {
 		if (!this.account) { return; }
 		container.classList.add('pi-chat-account-menu-row');
 		this.status = append(container, $('span.pi-chat-account-usage', { 'aria-hidden': 'true' }));
+		const removeButton = this.removeButton = append(container, $<HTMLButtonElement>('button.pi-chat-account-remove', { type: 'button', role: 'menuitem' }, $('span.codicon.codicon-close-compact', { 'aria-hidden': 'true' })));
+		this._register(Gesture.ignoreTarget(removeButton));
+		this._register(addDisposableListener(removeButton, 'click', event => {
+			event.stopPropagation();
+			if (this.action.enabled && this.account) { this.onRemove?.(this.account.id); }
+		}));
+		// Keep Enter and Space on the native button instead of triggering the row's ActionBar action.
+		for (const type of ['keydown', 'keyup'] as const) {
+			this._register(addDisposableListener(removeButton, type, event => {
+				if (event.key === 'Enter' || event.key === ' ') { event.stopPropagation(); }
+			}));
+		}
+		this._register(addDisposableListener(container, 'keydown', event => {
+			if (event.key === 'ArrowRight' && event.target === this.label && !removeButton.disabled) {
+				event.preventDefault();
+				removeButton.focus();
+			} else if (event.key === 'ArrowLeft' && event.target === removeButton) {
+				event.preventDefault();
+				this.label?.focus();
+			}
+		}));
+		this.updateEnabled();
 		this.updateAccount(this.account);
+	}
+
+	protected override updateEnabled(): void {
+		super.updateEnabled();
+		if (this.removeButton) { this.removeButton.disabled = !this.action.enabled; }
 	}
 
 	updateAccount(account: PiChatOpenAIAccount): void {
 		this.account = account;
 		this.action.label = account.email;
+		if (this.removeButton) {
+			const label = localize('piChat.removeAccount', "Remove {0}", account.email);
+			this.removeButton.setAttribute('aria-label', label);
+			this.removeButton.title = label;
+		}
 		if (!this.status) { return; }
 		const usage = getOpenAIAccountUsage(account.limits);
 		this.status.className = `pi-chat-account-usage pi-chat-account-usage-${usage.kind}`;
