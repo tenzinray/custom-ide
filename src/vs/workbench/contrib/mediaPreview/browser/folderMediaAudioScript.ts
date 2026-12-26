@@ -169,6 +169,18 @@ export const folderMediaAudioScript = String.raw`
 			toggle.setAttribute('aria-label', label + ': ' + file.name);
 			toggle.title = label;
 		};
+		const tracePlayback = (event, error) => vscode.postMessage({
+			type: 'playback-diagnostic', index: file.index, event,
+			state: {
+				readyState: player.readyState, networkState: player.networkState,
+				paused: player.paused, ended: player.ended, seeking: player.seeking,
+				position: player.currentTime, duration: player.duration, tempo,
+				audioContext: mixAudioContext?.state, source: player.src.startsWith('blob:') ? 'tempo-preview' : 'original',
+				activation: navigator.userActivation?.isActive, wasActivated: navigator.userActivation?.hasBeenActive,
+				mediaErrorCode: player.error?.code, mediaErrorMessage: player.error?.message,
+				errorName: error?.name, errorMessage: error?.message,
+			},
+		});
 		const playbackFailed = () => {
 			playRequested = false;
 			unavailable = true;
@@ -192,6 +204,7 @@ export const folderMediaAudioScript = String.raw`
 			}
 			playRequested = true;
 			update();
+			tracePlayback('play-request');
 			try {
 				mixAudioContext ??= new AudioContext();
 				if (!gainNode) {
@@ -200,9 +213,11 @@ export const folderMediaAudioScript = String.raw`
 					mixAudioContext.createMediaElementSource(player).connect(gainNode);
 					gainNode.connect(mixAudioContext.destination);
 				}
-				await Promise.all([mixAudioContext.resume(), player.play()]);
+				const traceFailure = (event, promise) => promise.catch(error => { tracePlayback(event, error); throw error; });
+				await Promise.all([traceFailure('context-resume-rejected', mixAudioContext.resume()), traceFailure('media-play-rejected', player.play())]);
 			}
 			catch (error) {
+				tracePlayback('play-failed', error);
 				if (error.name === 'NotAllowedError') {
 					hint.textContent = labels.playbackNeedsClick;
 				} else if (error.name !== 'AbortError') { playbackFailed(); }
@@ -281,6 +296,9 @@ export const folderMediaAudioScript = String.raw`
 		});
 		for (const type of ['pause', 'ended', 'waiting']) { player.addEventListener(type, stopAnimation); }
 		for (const type of ['timeupdate', 'durationchange', 'seeking', 'seeked', 'play', 'pause', 'ended']) { player.addEventListener(type, update); }
+		for (const event of ['loadedmetadata', 'playing', 'ended', 'stalled', 'error']) {
+			player.addEventListener(event, () => tracePlayback(event));
+		}
 		player.addEventListener('error', playbackFailed, { once: true });
 		waveform.append(played, playhead, seek);
 		const timing = make('div', 'track-timing');
@@ -347,10 +365,11 @@ export const folderMediaAudioScript = String.raw`
 		const renderSelection = selection === 'position' || selection === 'range' ? addAudioSelection(row, waveform, file.index, positionInSource, () => unavailable ? undefined : duration()) : undefined;
 		registerMixTrack(file.index, player, async () => {
 			if (unavailable || (!player.paused && !player.ended) || playRequested) { return; }
+			tracePlayback('continue-start');
 			const cue = file.startAt ?? 0;
 			seekTo(cue < (duration() ?? Infinity) ? cue : 0, true);
 			await play();
-		}, setTrackGain, tempoControls.setSpeed, setControlsVisible);
+		}, setTrackGain, tempoControls.setSpeed, setControlsVisible, tracePlayback);
 		audioObserver.observe(controls);
 		update();
 	};

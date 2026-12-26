@@ -57,7 +57,7 @@ export const folderMediaMixPlaybackScript = String.raw`
 		});
 	}
 
-	const registerMixTrack = (index, player, startNext, setGain, setSpeed, setControlsVisible) => {
+	const registerMixTrack = (index, player, startNext, setGain, setSpeed, setControlsVisible, tracePlayback) => {
 		mixTracks.set(index, { player, startNext, setGain, setSpeed, setControlsVisible });
 		setControlsVisible(showTrackControls(sectionOf(index))?.checked ?? false);
 		player.loop = mixMode(index) === 'loop';
@@ -67,6 +67,7 @@ export const folderMediaMixPlaybackScript = String.raw`
 			const sectionEnd = index < backgroundCount ? backgroundCount : trackCount || Infinity;
 			if (mixTracks.get(index)?.player !== player || mixMode(index) !== 'continue' || next >= sectionEnd) { return; }
 			const track = mixTracks.get(next);
+			tracePlayback(track ? 'continue-next-loaded' : galleryDone ? 'continue-next-missing' : 'continue-load-next-page');
 			if (track) { void track.startNext(); }
 			else if (!galleryDone) { pendingMixTracks.add(next); vscode.postMessage({ type: 'more' }); }
 		});

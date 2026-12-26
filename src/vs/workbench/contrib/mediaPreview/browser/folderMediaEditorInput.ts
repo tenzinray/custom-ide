@@ -15,6 +15,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { FileType, IFileService } from '../../../../platform/files/common/files.js';
+import { ILogService } from '../../../../platform/log/common/log.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IUntypedEditorInput } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
@@ -51,6 +52,7 @@ export class FolderMediaEditorInput extends WebviewInput {
 		@IEditorService private readonly editors: IEditorService,
 		@ICommandService private readonly commands: ICommandService,
 		@IEditorResolverService editorResolver: IEditorResolverService,
+		@ILogService logService: ILogService,
 	) {
 		const name = kind === 'image' ? localize('folderMedia.imageTabName', "Images") : localize('folderMedia.audioTabName', "Audio");
 		const curatedFiles = curated ? [...(curated.background ?? []), ...curated.files].map(file => URI.file(curatedMediaFilePath(file))) : undefined;
@@ -79,7 +81,12 @@ export class FolderMediaEditorInput extends WebviewInput {
 			}
 		};
 		this._register(webview.onMessage(({ message }) => {
-			if (message?.type === 'ready') {
+			if (message?.type === 'playback-diagnostic' && kind === 'audio') {
+				const file = this.getDisplayedFile(message.index);
+				if (file && typeof message.event === 'string') {
+					logService.info('[Audio Gallery] ' + message.event, { gallery: curated?.title, index: message.index, file: basename(file), state: message.state });
+				}
+			} else if (message?.type === 'ready') {
 				if (!this.cancellation.value) { void this.reset(curatedFiles); }
 				else { this.postPage(0, true); }
 				if (decisions) { void postDecisions(decisions.load(), false); }
