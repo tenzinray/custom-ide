@@ -202,7 +202,11 @@ export const folderMediaAudioScript = String.raw`
 				}
 				await Promise.all([mixAudioContext.resume(), player.play()]);
 			}
-			catch (error) { if (error.name !== 'AbortError') { playbackFailed(); } }
+			catch (error) {
+				if (error.name === 'NotAllowedError') {
+					hint.textContent = labels.playbackNeedsClick;
+				} else if (error.name !== 'AbortError') { playbackFailed(); }
+			}
 			finally { playRequested = false; update(); }
 		};
 		toggle.addEventListener('click', () => {
@@ -266,6 +270,7 @@ export const folderMediaAudioScript = String.raw`
 			update();
 		});
 		player.addEventListener('playing', () => {
+			if (hint.textContent === labels.playbackNeedsClick) { hint.textContent = ''; }
 			if (!mix && playing !== player) { player.pause(); return; }
 			if (!mix && currentRow !== row) {
 				currentRow?.classList.remove('is-current');

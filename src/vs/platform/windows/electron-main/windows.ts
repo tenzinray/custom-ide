@@ -166,7 +166,8 @@ export function defaultBrowserWindowOptions(accessor: ServicesAccessor, windowSt
 			...webPreferences,
 			spellcheck: false,
 			zoomFactor: zoomLevelToZoomFactor(windowState.zoomLevel ?? windowSettings?.zoomLevel),
-			autoplayPolicy: 'user-gesture-required',
+			// Require the first user interaction, but let the activated document continue to the next media element.
+			autoplayPolicy: 'document-user-activation-required',
 			// Enable experimental css highlight api https://chromestatus.com/feature/5436441440026624
 			// Refs https://github.com/microsoft/vscode/issues/140098
 			enableBlinkFeatures: 'HighlightAPI',

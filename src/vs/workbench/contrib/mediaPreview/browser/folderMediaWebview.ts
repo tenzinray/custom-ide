@@ -45,6 +45,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 		waveformTooLarge: localize('folderMedia.waveformTooLarge', "File exceeds the waveform preview limit."),
 		waveformUnavailable: localize('folderMedia.noWaveform', "Waveform unavailable"),
 		imageUnavailable: localize('folderMedia.noImage', "Image preview unavailable"),
+		playbackNeedsClick: localize('folderMedia.playbackNeedsClick', "Click Play to continue."),
 		audioUnavailable: localize('folderMedia.noAudio', "This audio could not be played."),
 	}).replace(/</g, '\\u003c');
 	return /* html */`<!DOCTYPE html>
