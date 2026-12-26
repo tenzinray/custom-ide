@@ -119,6 +119,7 @@ export const folderMediaAudioScript = String.raw`
 		let initialCue = seekPending !== undefined;
 		let unavailable = false;
 		let playRequested = false;
+		let continuing = false;
 		let frame;
 		let lastPosition;
 		let lastTotal;
@@ -182,13 +183,17 @@ export const folderMediaAudioScript = String.raw`
 			},
 		});
 		const playbackFailed = () => {
+			const skip = continuing;
+			continuing = false;
 			playRequested = false;
 			unavailable = true;
 			toggle.disabled = true;
 			stopAnimation();
 			hint.classList.remove('is-warning');
+			hint.classList.add('is-unavailable');
 			hint.textContent = labels.audioUnavailable;
 			update();
+			if (skip) { queueMicrotask(() => continueAfter(file.index, player, tracePlayback)); }
 		};
 		const play = async () => {
 			if (unavailable || (!player.paused && !player.ended) || playRequested) { return; }
@@ -219,8 +224,11 @@ export const folderMediaAudioScript = String.raw`
 			catch (error) {
 				tracePlayback('play-failed', error);
 				if (error.name === 'NotAllowedError') {
+					continuing = false;
 					hint.textContent = labels.playbackNeedsClick;
-				} else if (error.name !== 'AbortError') { playbackFailed(); }
+				} else if (error.name === 'AbortError') {
+					continuing = false;
+				} else { playbackFailed(); }
 			}
 			finally { playRequested = false; update(); }
 		};
@@ -228,6 +236,7 @@ export const folderMediaAudioScript = String.raw`
 			if ((!player.paused && !player.ended) || playRequested || resumeAfterTempo) {
 				resumeAfterTempo = false;
 				playRequested = false;
+				continuing = false;
 				player.pause();
 				update();
 			} else { void play(); }
@@ -281,10 +290,12 @@ export const folderMediaAudioScript = String.raw`
 			player.src = url;
 			update();
 		}, () => resumeAfterTempo || (!player.paused && !player.ended), resumeTempoPlayback, () => {
+			continuing = false;
 			resumeAfterTempo = false;
 			update();
 		});
 		player.addEventListener('playing', () => {
+			continuing = false;
 			if (hint.textContent === labels.playbackNeedsClick) { hint.textContent = ''; }
 			if (!mix && playing !== player) { player.pause(); return; }
 			if (!mix && currentRow !== row) {
@@ -364,12 +375,14 @@ export const folderMediaAudioScript = String.raw`
 		});
 		const renderSelection = selection === 'position' || selection === 'range' ? addAudioSelection(row, waveform, file.index, positionInSource, () => unavailable ? undefined : duration()) : undefined;
 		registerMixTrack(file.index, player, async () => {
-			if (unavailable || (!player.paused && !player.ended) || playRequested) { return; }
+			if (unavailable) { continueAfter(file.index, player, tracePlayback); return; }
+			if ((!player.paused && !player.ended) || playRequested || resumeAfterTempo) { return; }
+			continuing = true;
 			tracePlayback('continue-start');
 			const cue = file.startAt ?? 0;
 			seekTo(cue < (duration() ?? Infinity) ? cue : 0, true);
 			await play();
-		}, setTrackGain, tempoControls.setSpeed, setControlsVisible, tracePlayback);
+		}, setTrackGain, tempoControls.setSpeed, setControlsVisible, tracePlayback, () => unavailable);
 		audioObserver.observe(controls);
 		update();
 	};

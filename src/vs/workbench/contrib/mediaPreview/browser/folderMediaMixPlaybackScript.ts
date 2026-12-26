@@ -57,19 +57,24 @@ export const folderMediaMixPlaybackScript = String.raw`
 		});
 	}
 
-	const registerMixTrack = (index, player, startNext, setGain, setSpeed, setControlsVisible, tracePlayback) => {
-		mixTracks.set(index, { player, startNext, setGain, setSpeed, setControlsVisible });
-		setControlsVisible(showTrackControls(sectionOf(index))?.checked ?? false);
-		player.loop = mixMode(index) === 'loop';
-		if (pendingMixTracks.delete(index) && mixMode(index) === 'continue') { void startNext(); }
-		player.addEventListener('ended', () => {
-			const next = index + 1;
-			const sectionEnd = index < backgroundCount ? backgroundCount : trackCount || Infinity;
-			if (mixTracks.get(index)?.player !== player || mixMode(index) !== 'continue' || next >= sectionEnd) { return; }
+	const continueAfter = (index, player, tracePlayback) => {
+		const sectionEnd = index < backgroundCount ? backgroundCount : trackCount || Infinity;
+		if (mixTracks.get(index)?.player !== player || mixMode(index) !== 'continue') { return; }
+		for (let next = index + 1; next < sectionEnd; next++) {
 			const track = mixTracks.get(next);
+			if (track?.isUnavailable()) { tracePlayback('continue-skip-unavailable'); continue; }
 			tracePlayback(track ? 'continue-next-loaded' : galleryDone ? 'continue-next-missing' : 'continue-load-next-page');
 			if (track) { void track.startNext(); }
 			else if (!galleryDone) { pendingMixTracks.add(next); vscode.postMessage({ type: 'more' }); }
-		});
+			break;
+		}
+	};
+
+	const registerMixTrack = (index, player, startNext, setGain, setSpeed, setControlsVisible, tracePlayback, isUnavailable) => {
+		mixTracks.set(index, { player, startNext, setGain, setSpeed, setControlsVisible, isUnavailable });
+		setControlsVisible(showTrackControls(sectionOf(index))?.checked ?? false);
+		player.loop = mixMode(index) === 'loop';
+		if (pendingMixTracks.delete(index) && mixMode(index) === 'continue') { void startNext(); }
+		player.addEventListener('ended', () => continueAfter(index, player, tracePlayback));
 	};
 `;

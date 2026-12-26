@@ -136,6 +136,7 @@ export function folderMediaHtml(kind: FolderMediaKind, title: string, curated?: 
 	.track-clock[draggable] { cursor: grab; user-select: none; }
 	.track-hint { margin-left: 42px; font-size: .8em; }
 	.track-hint.is-warning { color: var(--vscode-editorWarning-foreground); }
+	.track-hint.is-unavailable { color: var(--vscode-charts-yellow, #ffd700); }
 	.track-hint:empty { display: none; }
 	.waveform { position: relative; height: 44px; color: var(--vscode-descriptionForeground); border-radius: var(--vscode-cornerRadius-small, 4px); }
 	.waveform canvas, .played-waveform, .waveform-seek { position: absolute; inset: 0; width: 100%; height: 100%; }
